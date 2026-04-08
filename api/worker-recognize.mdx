@@ -1,0 +1,453 @@
+---
+title: "worker.recognize()"
+description: "Run OCR on an image and return text, structured blocks, hOCR, TSV, PDF output, and more."
+---
+
+## Signature
+
+```typescript
+worker.recognize(
+  image: ImageLike,
+  options?: Partial<RecognizeOptions>,
+  output?: Partial<OutputFormats>,
+  jobId?: string
+): Promise<RecognizeResult>
+```
+
+`worker.recognize` is the core OCR method. It processes an image and returns recognized text along with any additional output formats you request.
+
+<Tip>
+  Image resolution significantly affects accuracy. If results are poor, try upscaling the image before passing it to `recognize`.
+</Tip>
+
+## Parameters
+
+<ParamField path="image" type="ImageLike" required>
+  The image to recognize. Accepted types:
+
+  ```typescript
+  type ImageLike =
+    | string                  // URL or file path
+    | HTMLImageElement
+    | HTMLCanvasElement
+    | HTMLVideoElement
+    | CanvasRenderingContext2D
+    | File
+    | Blob
+    | Buffer
+    | OffscreenCanvas;
+  ```
+
+  See [Image formats](/concepts/image-formats) for details on each type.
+</ParamField>
+
+<ParamField path="options" type="Partial<RecognizeOptions>">
+  Recognition options.
+
+  <Expandable title="RecognizeOptions properties">
+    <ParamField path="options.rectangle" type="Rectangle">
+      Restrict recognition to a sub-region of the image. Only the specified rectangle is processed.
+
+      ```typescript
+      interface Rectangle {
+        left: number;
+        top: number;
+        width: number;
+        height: number;
+      }
+      ```
+    </ParamField>
+
+    <ParamField path="options.rotateAuto" type="boolean">
+      Automatically detect and correct image rotation before recognition.
+    </ParamField>
+
+    <ParamField path="options.rotateRadians" type="number">
+      Rotate the image by this many radians before recognition. Applied in addition to `rotateAuto` if both are set.
+    </ParamField>
+
+    <ParamField path="options.pdfTitle" type="string">
+      Title embedded in the generated PDF output. Only relevant when `output.pdf` is `true`.
+    </ParamField>
+
+    <ParamField path="options.pdfTextOnly" type="boolean">
+      When `true`, the generated PDF contains only a transparent text layer without the original image. Only relevant when `output.pdf` is `true`.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="output" type="Partial<OutputFormats>">
+  Flags that control which output formats are included in the result. By default only `text` is returned; all other formats are `null` unless explicitly enabled.
+
+  <Expandable title="OutputFormats flags">
+    <ParamField path="output.text" type="boolean" default="true">
+      Plain text string of all recognized characters.
+    </ParamField>
+
+    <ParamField path="output.blocks" type="boolean" default="false">
+      Structured JSON output as a hierarchy of blocks, paragraphs, lines, words, and symbols — each with bounding boxes and confidence scores.
+    </ParamField>
+
+    <ParamField path="output.layoutBlocks" type="boolean" default="false">
+      Layout analysis blocks from Tesseract's layout engine.
+    </ParamField>
+
+    <ParamField path="output.hocr" type="boolean" default="false">
+      hOCR XML string — an HTML-based format that encodes word positions and confidence values. Widely supported by downstream tools.
+    </ParamField>
+
+    <ParamField path="output.tsv" type="boolean" default="false">
+      Tab-separated values string containing word-level bounding boxes, confidence scores, and text.
+    </ParamField>
+
+    <ParamField path="output.box" type="boolean" default="false">
+      Tesseract box file format, with character-level bounding boxes.
+    </ParamField>
+
+    <ParamField path="output.unlv" type="boolean" default="false">
+      UNLV zone file format output.
+    </ParamField>
+
+    <ParamField path="output.osd" type="boolean" default="false">
+      Orientation and script detection output string.
+    </ParamField>
+
+    <ParamField path="output.pdf" type="boolean" default="false">
+      Searchable PDF as a byte array (`number[]`). Embeds a text layer over the original image. Use `pdfTitle` and `pdfTextOnly` in `options` to customize.
+    </ParamField>
+
+    <ParamField path="output.imageColor" type="boolean" default="false">
+      The processed color image as a base64-encoded data URL.
+    </ParamField>
+
+    <ParamField path="output.imageGrey" type="boolean" default="false">
+      The processed greyscale image as a base64-encoded data URL.
+    </ParamField>
+
+    <ParamField path="output.imageBinary" type="boolean" default="false">
+      The binarized (black-and-white) image used internally by Tesseract, as a base64-encoded data URL.
+    </ParamField>
+
+    <ParamField path="output.debug" type="boolean" default="false">
+      Debug output string from the Tesseract engine.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="jobId" type="string">
+  Optional identifier for this job. If not provided, a unique ID is generated automatically. The `jobId` is included in the resolved result and in logger progress messages.
+</ParamField>
+
+## Return value
+
+Returns `Promise<RecognizeResult>`.
+
+```typescript
+interface RecognizeResult {
+  jobId: string;
+  data: Page;
+}
+```
+
+<ResponseField name="jobId" type="string">
+  The job identifier, either the one you provided or the auto-generated one.
+</ResponseField>
+
+<ResponseField name="data" type="Page">
+  The recognition result. Fields not requested via `output` flags are `null`.
+
+  <Expandable title="Page properties">
+    <ResponseField name="data.text" type="string">
+      Plain text of all recognized content.
+    </ResponseField>
+
+    <ResponseField name="data.confidence" type="number">
+      Overall confidence score for the page (0–100).
+    </ResponseField>
+
+    <ResponseField name="data.blocks" type="Block[] | null">
+      Structured hierarchy: blocks → paragraphs → lines → words → symbols. Each level includes `text`, `confidence`, and `bbox` (bounding box with `x0`, `y0`, `x1`, `y1`). `null` unless `output.blocks` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.hocr" type="string | null">
+      hOCR XML string. `null` unless `output.hocr` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.tsv" type="string | null">
+      TSV string. `null` unless `output.tsv` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.box" type="string | null">
+      Box file string. `null` unless `output.box` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.unlv" type="string | null">
+      UNLV output string. `null` unless `output.unlv` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.osd" type="string | null">
+      OSD output string. `null` unless `output.osd` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.pdf" type="number[] | null">
+      PDF file as a byte array. `null` unless `output.pdf` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.imageColor" type="string | null">
+      Color image data URL. `null` unless `output.imageColor` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.imageGrey" type="string | null">
+      Greyscale image data URL. `null` unless `output.imageGrey` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.imageBinary" type="string | null">
+      Binarized image data URL. `null` unless `output.imageBinary` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.rotateRadians" type="number | null">
+      The rotation applied to the image (in radians). Set when `rotateAuto` is used.
+    </ResponseField>
+
+    <ResponseField name="data.debug" type="string | null">
+      Debug string from the engine. `null` unless `output.debug` is `true`.
+    </ResponseField>
+
+    <ResponseField name="data.psm" type="string">
+      The page segmentation mode used for this recognition.
+    </ResponseField>
+
+    <ResponseField name="data.oem" type="string">
+      The OCR engine mode used for this recognition.
+    </ResponseField>
+
+    <ResponseField name="data.version" type="string">
+      The Tesseract engine version string.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<Note>
+  `worker.recognize` always resolves — even when no text is detected. An empty page returns an empty `text` string and empty arrays; it does not throw. Detecting a blank page is considered a valid result.
+</Note>
+
+## Examples
+
+<CodeGroup>
+
+```javascript Basic
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Recognize a sub-region
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+const { data: { text } } = await worker.recognize('image.png', {
+  rectangle: { top: 0, left: 0, width: 300, height: 100 },
+});
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Multiple output formats
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+const { data } = await worker.recognize(
+  'image.png',
+  {},
+  { text: true, hocr: true, tsv: true, blocks: true }
+);
+
+console.log(data.text);   // plain text
+console.log(data.hocr);   // hOCR XML string
+console.log(data.tsv);    // TSV string
+console.log(data.blocks); // structured block array
+await worker.terminate();
+```
+
+```javascript Generate a PDF
+import { createWorker } from 'tesseract.js';
+import { writeFileSync } from 'fs';
+
+const worker = await createWorker('eng');
+const { data: { pdf } } = await worker.recognize(
+  'image.png',
+  { pdfTitle: 'My document' },
+  { pdf: true }
+);
+
+writeFileSync('output.pdf', Buffer.from(pdf));
+await worker.terminate();
+```
+
+```javascript Auto-rotate
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+const { data: { text, rotateRadians } } = await worker.recognize('image.png', {
+  rotateAuto: true,
+});
+
+console.log(`Rotated by ${rotateRadians} radians`);
+console.log(text);
+await worker.terminate();
+```
+
+</CodeGroup>
+
+---
+
+## worker.detect()
+
+Runs Orientation and Script Detection (OSD) on an image instead of full OCR.
+
+### Signature
+
+```typescript
+worker.detect(image: ImageLike, jobId?: string): Promise<DetectResult>
+```
+
+<Warning>
+  `worker.detect` requires the legacy Tesseract engine. You must set `legacyCore: true` and `legacyLang: true` when creating the worker, otherwise calling `detect` throws an error.
+</Warning>
+
+### Parameters
+
+<ParamField path="image" type="ImageLike" required>
+  The image to analyze. Same types as `worker.recognize`. See [Image formats](/concepts/image-formats).
+</ParamField>
+
+<ParamField path="jobId" type="string">
+  Optional job identifier.
+</ParamField>
+
+### Return value
+
+```typescript
+interface DetectResult {
+  jobId: string;
+  data: DetectData;
+}
+
+interface DetectData {
+  tesseract_script_id: number | null;
+  script: string | null;
+  script_confidence: number | null;
+  orientation_degrees: number | null;
+  orientation_confidence: number | null;
+}
+```
+
+<ResponseField name="data.script" type="string | null">
+  Detected script name (e.g., `'Latin'`, `'Han'`).
+</ResponseField>
+
+<ResponseField name="data.script_confidence" type="number | null">
+  Confidence score for the detected script (0–100).
+</ResponseField>
+
+<ResponseField name="data.orientation_degrees" type="number | null">
+  Detected page orientation in degrees (0, 90, 180, or 270).
+</ResponseField>
+
+<ResponseField name="data.orientation_confidence" type="number | null">
+  Confidence score for the detected orientation (0–100).
+</ResponseField>
+
+<ResponseField name="data.tesseract_script_id" type="number | null">
+  Internal Tesseract script identifier.
+</ResponseField>
+
+### Example
+
+```javascript
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng', 1, {
+  legacyCore: true,
+  legacyLang: true,
+});
+
+const { data } = await worker.detect('image.png');
+console.log(data.script);              // 'Latin'
+console.log(data.orientation_degrees); // 0
+await worker.terminate();
+```
+
+---
+
+## worker.reinitialize()
+
+Re-initializes an existing worker with different language(s) or OEM without creating a new worker.
+
+### Signature
+
+```typescript
+worker.reinitialize(
+  langs?: string | Lang[],
+  oem?: OEM,
+  config?: string | Partial<InitOptions>,
+  jobId?: string
+): Promise<ConfigResult>
+```
+
+### Parameters
+
+<ParamField path="langs" type="string | Lang[]" default="'eng'">
+  New language code(s) to load. Uses the same format as `createWorker`.
+</ParamField>
+
+<ParamField path="oem" type="OEM">
+  New OCR engine mode. If omitted, the current OEM is kept.
+</ParamField>
+
+<ParamField path="config" type="string | Partial<InitOptions>">
+  Init-only Tesseract parameters. If omitted, the current config is kept.
+</ParamField>
+
+<ParamField path="jobId" type="string">
+  Optional job identifier.
+</ParamField>
+
+<Warning>
+  To switch from LSTM (`oem: 1`) to legacy (`oem: 0`) after the worker is already created, the worker must have been created with `legacyCore: true` and `legacyLang: true`. Without those flags, calling `reinitialize` with a legacy OEM throws an error.
+</Warning>
+
+### Example
+
+```javascript
+import { createWorker, OEM } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+
+// Switch to French
+await worker.reinitialize('fra');
+
+// Switch engine mode
+await worker.reinitialize('eng', OEM.LSTM_ONLY);
+```
+
+---
+
+## worker.terminate()
+
+Terminates the worker and releases all resources.
+
+### Signature
+
+```typescript
+worker.terminate(jobId?: string): Promise<ConfigResult>
+```
+
+```javascript
+await worker.terminate();
+```
+
+Always terminate workers when you are done with them to release the WebAssembly memory and any background threads.

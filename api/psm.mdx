@@ -1,0 +1,129 @@
+---
+title: "PSM — Page segmentation mode"
+description: "Control how Tesseract segments an image into text regions before recognition."
+---
+
+Page segmentation mode (PSM) tells Tesseract how to interpret the layout of the input image before running OCR. Choosing the right PSM for your content can significantly improve accuracy.
+
+The default mode is `PSM.SINGLE_BLOCK` (`'6'`), which assumes the image contains a single uniform block of text. If your image contains a single line, a single word, a table, or a complex multi-column layout, setting the appropriate PSM will yield better results.
+
+## PSM values
+
+| Enum name | Value | Description |
+|-----------|-------|-------------|
+| `PSM.OSD_ONLY` | `'0'` | Orientation and script detection only — no OCR. |
+| `PSM.AUTO_OSD` | `'1'` | Automatic page segmentation with OSD. |
+| `PSM.AUTO_ONLY` | `'2'` | Automatic page segmentation, but no OSD or OCR. |
+| `PSM.AUTO` | `'3'` | Fully automatic page segmentation, no OSD. (Tesseract default.) |
+| `PSM.SINGLE_COLUMN` | `'4'` | Assume a single column of text of variable sizes. |
+| `PSM.SINGLE_BLOCK_VERT_TEXT` | `'5'` | Assume a single uniform block of vertically aligned text. |
+| `PSM.SINGLE_BLOCK` | `'6'` | Assume a single uniform block of text. **(Tesseract.js default)** |
+| `PSM.SINGLE_LINE` | `'7'` | Treat the image as a single text line. |
+| `PSM.SINGLE_WORD` | `'8'` | Treat the image as a single word. |
+| `PSM.CIRCLE_WORD` | `'9'` | Treat the image as a single word in a circle. |
+| `PSM.SINGLE_CHAR` | `'10'` | Treat the image as a single character. |
+| `PSM.SPARSE_TEXT` | `'11'` | Find as much text as possible in no particular order. |
+| `PSM.SPARSE_TEXT_OSD` | `'12'` | Sparse text with OSD. |
+| `PSM.RAW_LINE` | `'13'` | Treat the image as a single text line, bypassing hacks specific to Tesseract. |
+
+<Note>
+  PSM values are strings in Tesseract.js (e.g., `'6'`), not numbers. The `PSM` enum provides named constants so you do not need to remember the numeric strings.
+</Note>
+
+## Common use cases
+
+| Scenario | Recommended PSM |
+|----------|----------------|
+| Standard document page | `PSM.AUTO` or `PSM.SINGLE_BLOCK` |
+| Single line of text (e.g., a form field label) | `PSM.SINGLE_LINE` |
+| Single word (e.g., a license plate, a button label) | `PSM.SINGLE_WORD` |
+| Single character (e.g., a captcha character) | `PSM.SINGLE_CHAR` |
+| Multi-column document | `PSM.AUTO` |
+| Sparse text (receipts, labels with scattered text) | `PSM.SPARSE_TEXT` |
+| Vertically printed text | `PSM.SINGLE_BLOCK_VERT_TEXT` |
+
+## How to set PSM
+
+You can set PSM in two ways.
+
+**Via `worker.setParameters` (applies to all subsequent `recognize` calls):**
+
+```javascript
+import { createWorker, PSM } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+await worker.setParameters({
+  tessedit_pageseg_mode: PSM.SINGLE_LINE,
+});
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+**Via `createWorker` (sets PSM during initialization):**
+
+```javascript
+import { createWorker, PSM } from 'tesseract.js';
+
+const worker = await createWorker('eng', 1, {}, {
+  // InitOptions does not directly accept PSM;
+  // use setParameters after creation instead
+});
+```
+
+<Note>
+  PSM is set via `worker.setParameters`, not through the `config` argument of `createWorker`. The `config` argument is for "init only" parameters like dictionary loading flags.
+</Note>
+
+## Examples
+
+<CodeGroup>
+
+```javascript Single line
+import { createWorker, PSM } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+await worker.setParameters({
+  tessedit_pageseg_mode: PSM.SINGLE_LINE,
+});
+const { data: { text } } = await worker.recognize('text-line.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Single word
+import { createWorker, PSM } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+await worker.setParameters({
+  tessedit_pageseg_mode: PSM.SINGLE_WORD,
+});
+const { data: { text } } = await worker.recognize('word.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Sparse text (receipts, labels)
+import { createWorker, PSM } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+await worker.setParameters({
+  tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+});
+const { data: { text } } = await worker.recognize('receipt.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Using the raw numeric string
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+// PSM.SINGLE_LINE === '7'
+await worker.setParameters({
+  tessedit_pageseg_mode: '7',
+});
+await worker.terminate();
+```
+
+</CodeGroup>

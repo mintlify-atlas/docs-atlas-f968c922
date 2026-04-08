@@ -1,0 +1,63 @@
+---
+title: "Introduction"
+description: "Tesseract.js is a pure JavaScript OCR library that extracts text from images in over 100 languages, powered by WebAssembly."
+---
+
+Tesseract.js brings the [Tesseract](https://github.com/tesseract-ocr/tesseract) OCR engine to JavaScript. It works in the browser using webpack, ESM, or plain script tags with a CDN, and on the server with Node.js — with no native dependencies required.
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="100+ languages" icon="language">
+    Recognize text in over 100 languages, including Chinese, Arabic, Hindi, and more. Use multiple languages simultaneously by passing an array of language codes.
+  </Card>
+  <Card title="Browser and Node.js" icon="globe">
+    Works in modern browsers via CDN or bundler, and in Node.js v16+. The same API works across all environments.
+  </Card>
+  <Card title="WebAssembly powered" icon="microchip">
+    Built on a WebAssembly port of the Tesseract C++ engine. No native binaries to install or compile.
+  </Card>
+  <Card title="Parallel processing" icon="bolt">
+    Use the `createScheduler` API to distribute recognition jobs across multiple workers and process images in parallel.
+  </Card>
+  <Card title="No native dependencies" icon="box">
+    Installs with a single `npm install`. No system-level OCR tools or native addons required.
+  </Card>
+  <Card title="Flexible image input" icon="image">
+    Accepts URLs, file paths, `File`, `Blob`, `Buffer`, `HTMLImageElement`, `HTMLCanvasElement`, `HTMLVideoElement`, and more.
+  </Card>
+</CardGroup>
+
+## Project scope
+
+Tesseract.js wraps a WebAssembly port of the Tesseract OCR engine and aims to make that engine accessible in JavaScript environments. Understanding its scope helps you decide whether it fits your use case.
+
+**What Tesseract.js does:**
+
+- Extracts text from image files (PNG, JPEG, BMP, WEBP, etc.)
+- Supports recognition in 100+ languages
+- Runs fully client-side in the browser with no server calls
+- Provides bounding box data for words, lines, paragraphs, and blocks
+
+**What Tesseract.js does NOT do:**
+
+- Extract text from PDF files
+- Modify or retrain the underlying Tesseract recognition model
+- Improve recognition accuracy beyond what the base Tesseract engine provides
+
+<Note>
+  This project does not modify core Tesseract features. It is a JavaScript wrapper, not a fork.
+</Note>
+
+If your project requires PDF support or an improved recognition model, consider [Scribe.js](https://github.com/scribeocr/scribe.js). Scribe.js is an alternative library built to accommodate common feature requests outside the scope of this project, including PDF text extraction and an enhanced recognition model.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quick start" icon="rocket" href="/quickstart">
+    Install Tesseract.js and recognize your first image in minutes.
+  </Card>
+  <Card title="API reference" icon="code" href="/api/overview">
+    Explore the full API for workers, schedulers, and recognition options.
+  </Card>
+</CardGroup>

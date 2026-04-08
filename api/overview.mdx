@@ -1,0 +1,103 @@
+---
+title: "API overview"
+description: "Complete reference for the Tesseract.js public API: workers, schedulers, and constants."
+---
+
+Tesseract.js exports the following at the top level:
+
+| Export | Type | Description |
+|--------|------|-------------|
+| `createWorker` | `async function` | Create and initialize a Tesseract worker |
+| `createScheduler` | `function` | Create a job-queue scheduler backed by a worker pool |
+| `setLogging` | `function` | Enable or disable verbose debug logging |
+| `PSM` | `enum` | Page segmentation mode constants |
+| `OEM` | `enum` | OCR engine mode constants |
+| `languages` | `object` | Language code reference (see [Languages](/concepts/languages)) |
+
+<Note>
+  Full TypeScript types are available in [`src/index.d.ts`](https://github.com/naptha/tesseract.js/blob/master/src/index.d.ts). Import them via the `Tesseract` namespace when using the library in a TypeScript project.
+</Note>
+
+## Worker API
+
+A worker manages a single Tesseract WebAssembly instance. Create one with `createWorker`, then call methods on it to perform OCR.
+
+<CardGroup cols={2}>
+  <Card title="createWorker()" icon="hammer" href="/api/create-worker">
+    Initialize a worker with language data and engine options.
+  </Card>
+  <Card title="worker.recognize()" icon="magnifying-glass" href="/api/worker-recognize">
+    Run OCR on an image and return text, blocks, hOCR, TSV, PDF, and more.
+  </Card>
+  <Card title="worker.setParameters()" icon="sliders" href="/api/worker-parameters">
+    Tune Tesseract parameters like page segmentation mode and character whitelists.
+  </Card>
+  <Card title="Worker file system" icon="folder" href="/api/worker-filesystem">
+    Read, write, and manage files in the worker's in-memory file system.
+  </Card>
+</CardGroup>
+
+## Scheduler API
+
+A scheduler distributes jobs across multiple workers for parallel processing.
+
+<CardGroup cols={2}>
+  <Card title="createScheduler()" icon="layer-group" href="/api/create-scheduler">
+    Create a scheduler that manages a pool of workers and a job queue.
+  </Card>
+  <Card title="Scheduler methods" icon="circle-play" href="/api/scheduler-methods">
+    Add workers, submit jobs, inspect queue length, and terminate.
+  </Card>
+</CardGroup>
+
+## Constants
+
+<CardGroup cols={2}>
+  <Card title="PSM" icon="table-cells" href="/api/psm">
+    Page segmentation mode values that control how Tesseract segments the input image.
+  </Card>
+  <Card title="OEM" icon="cpu" href="/api/oem">
+    OCR engine mode values that select between legacy Tesseract, LSTM, or both.
+  </Card>
+</CardGroup>
+
+## setLogging()
+
+Enable verbose debug logging to see detailed progress messages from the Tesseract engine. Useful during development and debugging.
+
+```typescript
+setLogging(logging: boolean): void
+```
+
+```javascript
+import { setLogging } from 'tesseract.js';
+
+setLogging(true);  // enable verbose logs
+setLogging(false); // disable (default)
+```
+
+<Tip>
+  For per-worker progress logging (e.g., download progress, recognition stages), use the `logger` option in `createWorker` instead. `setLogging(true)` enables lower-level internal debug output.
+</Tip>
+
+## Importing
+
+<CodeGroup>
+
+```javascript Node.js (ESM)
+import { createWorker, createScheduler, setLogging, PSM, OEM } from 'tesseract.js';
+```
+
+```javascript Node.js (CommonJS)
+const { createWorker, createScheduler, setLogging, PSM, OEM } = require('tesseract.js');
+```
+
+```html Browser (CDN)
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<!-- All exports are available on the global `Tesseract` object -->
+<script>
+  const { createWorker, PSM, OEM, setLogging } = Tesseract;
+</script>
+```
+
+</CodeGroup>

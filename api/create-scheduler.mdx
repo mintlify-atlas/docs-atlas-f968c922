@@ -1,0 +1,67 @@
+---
+title: "createScheduler()"
+description: "Create a scheduler that manages a pool of workers and a job queue for parallel OCR processing."
+---
+
+## Signature
+
+```typescript
+createScheduler(): Scheduler
+```
+
+`createScheduler` creates a `Scheduler` instance — a job queue backed by a pool of workers. When you submit a job, the scheduler dispatches it to the next available worker. If all workers are busy, the job waits in the queue until one becomes free.
+
+Using a scheduler with multiple workers lets you process many images concurrently, which is significantly faster than a single worker when handling large batches.
+
+<Note>
+  `createScheduler` is synchronous and returns a `Scheduler` immediately. Add at least one worker with `scheduler.addWorker` before submitting jobs.
+</Note>
+
+## Return value
+
+Returns a `Scheduler` object. See [Scheduler methods](/api/scheduler-methods) for the full API.
+
+```typescript
+interface Scheduler {
+  addWorker(worker: Worker): string;
+  addJob(action: 'recognize', ...args: Parameters<Worker['recognize']>): Promise<RecognizeResult>;
+  addJob(action: 'detect', ...args: Parameters<Worker['detect']>): Promise<DetectResult>;
+  getQueueLen(): number;
+  getNumWorkers(): number;
+  terminate(): Promise<any>;
+}
+```
+
+## Example
+
+```javascript
+import { createWorker, createScheduler } from 'tesseract.js';
+
+// Create a scheduler
+const scheduler = createScheduler();
+
+// Add multiple workers (they run in parallel)
+const [w1, w2, w3] = await Promise.all([
+  createWorker('eng'),
+  createWorker('eng'),
+  createWorker('eng'),
+]);
+scheduler.addWorker(w1);
+scheduler.addWorker(w2);
+scheduler.addWorker(w3);
+
+// Submit many jobs — the scheduler distributes them across the 3 workers
+const images = ['a.png', 'b.png', 'c.png', 'd.png', 'e.png'];
+const results = await Promise.all(
+  images.map((img) => scheduler.addJob('recognize', img))
+);
+
+results.forEach(({ data: { text } }) => console.log(text));
+
+// Terminate the scheduler (also terminates all workers)
+await scheduler.terminate();
+```
+
+<Tip>
+  All workers added to the same scheduler should use the same language(s) and configuration. The scheduler assigns jobs to workers non-deterministically, so a mixed-language pool produces inconsistent results.
+</Tip>

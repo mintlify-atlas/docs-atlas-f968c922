@@ -1,0 +1,118 @@
+---
+title: "worker.setParameters()"
+description: "Configure Tesseract engine parameters at runtime to control recognition behavior."
+---
+
+## Signature
+
+```typescript
+worker.setParameters(
+  params: Partial<WorkerParams>,
+  jobId?: string
+): Promise<ConfigResult>
+```
+
+`worker.setParameters` calls Tesseract's `SetVariable` API to adjust engine behavior after initialization. Parameters take effect for all subsequent `recognize` calls on the same worker.
+
+## Parameters
+
+<ParamField path="params" type="Partial<WorkerParams>" required>
+  An object of key-value pairs where each key is a Tesseract parameter name and the value is the setting to apply.
+
+  ```typescript
+  interface WorkerParams {
+    tessedit_pageseg_mode: PSM;
+    tessedit_char_whitelist: string;
+    tessedit_char_blacklist: string;
+    preserve_interword_spaces: string;
+    user_defined_dpi: string;
+    [propName: string]: any; // any valid Tesseract parameter
+  }
+  ```
+</ParamField>
+
+<ParamField path="jobId" type="string">
+  Optional job identifier.
+</ParamField>
+
+## Common parameters
+
+The following parameters are most commonly used in Tesseract.js. All standard Tesseract parameters are accepted — refer to the [Tesseract documentation](https://tesseract-ocr.github.io/tessdoc/) for the full list.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `tessedit_pageseg_mode` | PSM enum | `PSM.SINGLE_BLOCK` | Controls how Tesseract segments the image into regions. See [PSM](/api/psm). |
+| `tessedit_char_whitelist` | string | `''` | Restrict recognition to only these characters. For example, `'0123456789'` for digits only. |
+| `tessedit_char_blacklist` | string | `''` | Exclude these characters from recognition results. |
+| `preserve_interword_spaces` | string | `'0'` | Set to `'1'` to preserve extra spaces between words as they appear in the image. |
+| `user_defined_dpi` | string | `''` | Override the image DPI. Use this to fix `Warning: Invalid resolution 0 dpi. Using 70 instead.` |
+
+## Notes
+
+<Warning>
+  `oem` cannot be changed via `setParameters`. The OCR engine mode is set at initialization and can only be changed by calling `worker.reinitialize`. See [OEM](/api/oem).
+</Warning>
+
+<Note>
+  Parameters marked as "init only" in the Tesseract documentation cannot be set via `setParameters`. Use the `config` argument of `createWorker` for those parameters. Examples include `load_system_dawg`, `load_number_dawg`, and `load_punc_dawg`.
+</Note>
+
+## Examples
+
+<CodeGroup>
+
+```javascript Digits only (whitelist)
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+await worker.setParameters({
+  tessedit_char_whitelist: '0123456789',
+});
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text); // only digits
+await worker.terminate();
+```
+
+```javascript Single line mode
+import { createWorker, PSM } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+await worker.setParameters({
+  tessedit_pageseg_mode: PSM.SINGLE_LINE,
+});
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Fix DPI warning
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+await worker.setParameters({
+  user_defined_dpi: '300',
+});
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Multiple parameters
+import { createWorker, PSM } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+await worker.setParameters({
+  tessedit_pageseg_mode: PSM.SINGLE_WORD,
+  tessedit_char_whitelist: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+  preserve_interword_spaces: '1',
+});
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+</CodeGroup>
+
+<Tip>
+  You can also pass Tesseract parameters directly to a single `recognize` call without affecting the worker globally. Set parameters on the worker when you want them to apply to all subsequent jobs; use the `recognize` options for one-off adjustments.
+</Tip>

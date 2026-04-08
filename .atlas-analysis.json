@@ -1,0 +1,122 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Tesseract.js",
+  "projectDescription": "A pure JavaScript OCR library that brings the Tesseract engine to browsers and Node.js via WebAssembly, enabling text recognition from images in over 100 languages.",
+  "theme": "luma",
+  "primaryColor": "#2563EB",
+  "lightColor": "#DBEAFE",
+  "darkColor": "#1E3A8A",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/workers-and-schedulers",
+              "concepts/image-formats",
+              "concepts/languages"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/performance",
+              "guides/local-installation",
+              "guides/output-formats"
+            ]
+          },
+          {
+            "group": "Examples",
+            "pages": [
+              "examples/browser",
+              "examples/nodejs"
+            ]
+          },
+          {
+            "group": "Help",
+            "pages": [
+              "faq",
+              "changelog"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview"
+            ]
+          },
+          {
+            "group": "Worker",
+            "pages": [
+              "api/create-worker",
+              "api/worker-recognize",
+              "api/worker-parameters",
+              "api/worker-filesystem"
+            ]
+          },
+          {
+            "group": "Scheduler",
+            "pages": [
+              "api/create-scheduler",
+              "api/scheduler-methods"
+            ]
+          },
+          {
+            "group": "Constants",
+            "pages": [
+              "api/psm",
+              "api/oem"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Pure JavaScript OCR with no native dependencies",
+    "WebAssembly-powered Tesseract engine",
+    "Supports 100+ languages",
+    "Works in browsers (via Web Workers) and Node.js (via worker threads)",
+    "Parallel processing with schedulers for high-throughput workloads",
+    "Multiple output formats: text, hOCR, TSV, PDF, bounding boxes",
+    "Automatic language data caching via IndexedDB or filesystem",
+    "Orientation and Script Detection (OSD)",
+    "Image preprocessing: auto-rotate, grayscale, binary"
+  ],
+  "publicApiSurface": [
+    "createWorker(langs, oem, options, config): Promise<Worker>",
+    "createScheduler(): Scheduler",
+    "setLogging(logging: boolean): void",
+    "Worker.recognize(image, options, output, jobId): Promise<RecognizeResult>",
+    "Worker.detect(image, jobId): Promise<DetectResult>",
+    "Worker.setParameters(params, jobId): Promise",
+    "Worker.reinitialize(langs, oem, config, jobId): Promise",
+    "Worker.terminate(jobId): Promise",
+    "Worker.writeText(path, text, jobId): Promise",
+    "Worker.readText(path, jobId): Promise",
+    "Worker.removeFile(path, jobId): Promise",
+    "Worker.FS(method, args, jobId): Promise",
+    "Scheduler.addWorker(worker): string",
+    "Scheduler.addJob(action, ...payload): Promise",
+    "Scheduler.getQueueLen(): number",
+    "Scheduler.getNumWorkers(): number",
+    "Scheduler.terminate(): Promise",
+    "PSM (Page Segmentation Mode enum)",
+    "OEM (OCR Engine Mode enum)"
+  ]
+}

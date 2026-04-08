@@ -1,0 +1,91 @@
+---
+title: "Installation"
+description: "Install Tesseract.js via npm, yarn, or a CDN script tag."
+---
+
+## npm and yarn
+
+Install Tesseract.js as a dependency in your Node.js project or JavaScript bundler (webpack, Vite, Rollup, etc.):
+
+<CodeGroup>
+
+```bash npm
+npm install tesseract.js
+```
+
+```bash yarn
+yarn add tesseract.js
+```
+
+</CodeGroup>
+
+Then import it in your code:
+
+<CodeGroup>
+
+```javascript ESM
+import { createWorker } from 'tesseract.js';
+```
+
+```javascript CommonJS
+const { createWorker } = require('tesseract.js');
+```
+
+</CodeGroup>
+
+## CDN
+
+You can load Tesseract.js directly from a CDN without any build tooling. After the script loads, the `Tesseract` variable is available globally.
+
+**Script tag (UMD build):**
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+  // Tesseract is now available globally
+  const worker = await Tesseract.createWorker('eng');
+</script>
+```
+
+**ESM import (module build):**
+
+```html
+<script type="module">
+  import { createWorker } from 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.esm.min.js';
+
+  const worker = await createWorker('eng');
+</script>
+```
+
+## Version requirements
+
+### Node.js
+
+**Tesseract.js v7 requires Node.js v16 or newer.**
+
+| Tesseract.js version | Minimum Node.js version |
+| -------------------- | ----------------------- |
+| v7                   | v16                     |
+| v6                   | v14                     |
+
+### Browser support
+
+Tesseract.js requires **WebAssembly** support in the browser. All modern desktop and mobile browsers support WebAssembly.
+
+<Warning>
+  React Native is not supported. Tesseract.js depends on browser and Node.js APIs (Web Workers, WebAssembly, `fetch`) that are not available in the React Native runtime.
+</Warning>
+
+## Architecture overview
+
+Understanding how Tesseract.js is structured helps when configuring it for your environment.
+
+Tesseract.js is made up of three layers:
+
+1. **Main thread** — The JavaScript API you call (`createWorker`, `worker.recognize`, etc.). This runs in your application code.
+2. **Worker** — A Web Worker (browser) or worker thread (Node.js) that handles communication with the WASM core. The worker runs in a separate thread so recognition does not block the UI.
+3. **WASM core** — A WebAssembly port of the Tesseract C++ engine ([tesseract.js-core](https://github.com/naptha/tesseract.js-core)). This performs the actual OCR.
+
+<Info>
+  Language data files (`.traineddata`) are downloaded automatically from jsDelivr the first time a language is used, then cached in IndexedDB (browser) or the filesystem (Node.js). You can host these files yourself — see the local installation guide for details.
+</Info>

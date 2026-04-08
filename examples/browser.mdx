@@ -1,0 +1,249 @@
+---
+title: "Browser examples"
+description: "Ready-to-run Tesseract.js examples for browser environments, using CDN script tags, ESM modules, or a bundler like webpack."
+keywords: ["browser", "examples", "CDN", "webpack", "ESM", "scheduler", "PDF", "image processing"]
+---
+
+You can load Tesseract.js in a browser via a CDN `<script>` tag, as an ES module through a bundler, or directly with an ESM `import`. All examples below use the global `Tesseract` object exposed by the CDN build. If you are using a bundler, replace `Tesseract.createWorker` with a named import:
+
+```javascript
+import { createWorker, createScheduler } from 'tesseract.js';
+```
+
+## Basic recognition
+
+This pattern initializes a single worker once when the page loads, then reuses it for every recognition request. Creating the worker early means it is fully warmed up — WASM loaded, language data cached — before the user interacts with your page.
+
+<Tip>
+  Create the worker at page load, not inside the event handler. Initializing inside the handler adds startup latency to every recognition request.
+</Tip>
+
+```html basic-efficient.html
+<!DOCTYPE HTML>
+<html>
+  <head>
+    <script src="/dist/tesseract.min.js"></script>
+  </head>
+  <body>
+    <input type="file" id="uploader" multiple>
+    <script type="module">
+
+      // A worker is created once and used every time a user uploads a new file.
+      const worker = await Tesseract.createWorker("eng", 1, {
+          corePath: '../../node_modules/tesseract.js-core',
+          workerPath: "/dist/worker.min.js",
+          logger: function(m){ console.log(m); }
+        });
+
+      const recognize = async function(evt) {
+        const files = evt.target.files;
+
+        for (let i = 0; i < files.length; i++) {
+          const ret = await worker.recognize(files[i]);
+          console.log(ret.data.text);
+        }
+      }
+
+      const elm = document.getElementById('uploader');
+      elm.addEventListener('change', recognize);
+    </script>
+  </body>
+</html>
+```
+
+When a user selects multiple files, this example processes them sequentially — one at a time, awaiting each result. For faster parallel processing across many files, use a scheduler (shown in the next example).
+
+## Parallel recognition with a scheduler
+
+A scheduler manages a pool of workers and dispatches jobs to whichever worker is free next. For a single file the throughput is similar to one worker, but for batches of files the parallel execution is significantly faster.
+
+```html basic-scheduler.html
+<!DOCTYPE HTML>
+<html>
+  <head>
+    <script src="/dist/tesseract.min.js"></script>
+  </head>
+  <body>
+    <input type="file" id="uploader" multiple>
+    <script type="module">
+
+      // This example builds on "basic-efficient.html".
+      // Rather than using a single worker, a scheduler manages a pool of multiple workers.
+      // While performance is similar for a single file, this parallel processing results in
+      // significantly faster speeds when used with multiple files.
+
+      const scheduler = Tesseract.createScheduler();
+
+      // Creates worker and adds to scheduler
+      const workerGen = async () => {
+        const worker = await Tesseract.createWorker("eng", 1, {
+          corePath: '../../node_modules/tesseract.js-core',
+          workerPath: "/dist/worker.min.js",
+          logger: function(m){ console.log(m); }
+        });
+        scheduler.addWorker(worker);
+      }
+
+      const workerN = 4;
+      (async () => {
+        const resArr = Array(workerN);
+        for (let i = 0; i < workerN; i++) {
+          resArr[i] = await workerGen();
+        }
+      })();
+
+      const recognize = async function(evt) {
+        const files = evt.target.files;
+
+        for (let i = 0; i < files.length; i++) {
+          scheduler.addJob('recognize', files[i]).then((x) => console.log(x.data.text))
+        }
+      }
+
+      const elm = document.getElementById('uploader');
+      elm.addEventListener('change', recognize);
+    </script>
+  </body>
+</html>
+```
+
+<Note>
+  Jobs are submitted with `scheduler.addJob` without `await`. This dispatches all jobs immediately so they run in parallel across the four workers rather than queuing sequentially.
+</Note>
+
+## Download PDF output
+
+Tesseract.js can produce a searchable PDF alongside the plain-text result. Pass `{ pdf: true }` as the third argument to `worker.recognize` to enable it. The returned `data.pdf` is a byte array that you convert to a `Blob` for download.
+
+```html download-pdf.html
+<html>
+  <head>
+    <script src="/dist/tesseract.min.js"></script>
+  </head>
+  <body>
+    <div>
+      <input type="file" id="uploader">
+      <button id="download-pdf" disabled="true">Download PDF</button>
+    </div>
+    <textarea id="board" readonly rows="8" cols="80">Upload an image file</textarea>
+    <script type="module">
+      const { createWorker } = Tesseract;
+      const worker = await createWorker("eng", 1, {
+        corePath: '/node_modules/tesseract.js-core',
+        workerPath: "/dist/worker.min.js",
+        logger: m => console.log(m),
+      });
+
+      const uploader = document.getElementById('uploader');
+      const dlBtn = document.getElementById('download-pdf');
+      let pdf;
+
+      const recognize = async ({ target: { files } }) => {
+        const res = await worker.recognize(files[0], { pdfTitle: "Example PDF" }, { pdf: true });
+        pdf = res.data.pdf;
+        const text = res.data.text;
+        document.getElementById('board').value = text;
+        dlBtn.disabled = false;
+      };
+
+      const downloadPDF = async () => {
+        const filename = 'tesseract-ocr-result.pdf';
+        const blob = new Blob([new Uint8Array(pdf)], { type: 'application/pdf' });
+        if (navigator.msSaveBlob) {
+          // IE 10+
+          navigator.msSaveBlob(blob, filename);
+        } else {
+          const link = document.createElement('a');
+          if (link.download !== undefined) {
+            const url = URL.createObjectURL(blob);
+            link.setAttribute('href', url);
+            link.setAttribute('download', filename);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+          }
+        }
+      };
+
+      uploader.addEventListener('change', recognize);
+      dlBtn.addEventListener('click', downloadPDF);
+    </script>
+  </body>
+</html>
+```
+
+The `pdfTitle` option sets the title embedded in the PDF metadata. The download button stays disabled until recognition completes so users cannot click it before the `pdf` variable is populated.
+
+## Image processing
+
+You can retrieve intermediate images that Tesseract produces during its preprocessing pipeline: the auto-rotated color image, a greyscale version, and a binarized (black-and-white) version. These are useful for debugging recognition quality or understanding why OCR fails on a particular image.
+
+Pass the image output flags in the third argument to `worker.recognize`:
+
+```html image-processing.html
+<html>
+<head>
+  <script src="/dist/tesseract.min.js"></script>
+  <style>
+    .column { float: left; width: 20%; padding: 5px; }
+  </style>
+</head>
+<body>
+  <input type="file" id="uploader">
+
+  <div class="row">
+    <div class="column">
+      <p>Input Image</p>
+      <img id="imgInput" style="max-width:500px;">
+    </div>
+    <div class="column">
+      <p>Rotated, Original Color</p>
+      <img id="imgOriginal" style="max-width:500px;">
+    </div>
+    <div class="column">
+      <p>Rotated, Grey</p>
+      <img id="imgGrey" style="max-width:500px;">
+    </div>
+    <div class="column">
+      <p>Rotated, Binary</p>
+      <img id="imgBinary" style="max-width:500px;">
+    </div>
+  </div>
+
+  <script>
+    const recognize = async ({ target: { files } }) => {
+      document.getElementById("imgInput").src = URL.createObjectURL(files[0]);
+
+      const worker = await Tesseract.createWorker("eng", 1, {
+        workerPath: "/dist/worker.min.js"
+      });
+
+      const ret = await worker.recognize(
+        files[0],
+        { rotateAuto: true },
+        { imageColor: true, imageGrey: true, imageBinary: true }
+      );
+
+      document.getElementById("imgOriginal").src = ret.data.imageColor;
+      document.getElementById("imgGrey").src = ret.data.imageGrey;
+      document.getElementById("imgBinary").src = ret.data.imageBinary;
+    }
+
+    document.getElementById('uploader').addEventListener('change', recognize);
+  </script>
+</body>
+</html>
+```
+
+The three image outputs are returned as data URLs (base64-encoded strings) you can assign directly to `<img>` `src` attributes:
+
+| Property | Description |
+| --- | --- |
+| `data.imageColor` | Auto-rotated image in original color |
+| `data.imageGrey` | Auto-rotated image converted to greyscale |
+| `data.imageBinary` | Auto-rotated image after binarization (black and white) |
+
+<Note>
+  `rotateAuto: true` tells Tesseract to detect and correct the image orientation before recognition. The returned images reflect this rotation, so you can compare them against the original input to see what Tesseract actually processed.
+</Note>

@@ -1,0 +1,357 @@
+---
+title: "Output formats"
+description: "How to request and use the different output formats returned by worker.recognize: text, blocks, hOCR, TSV, PDF, and preprocessed images."
+keywords: ["output", "text", "hocr", "tsv", "pdf", "blocks", "bbox", "imageColor", "imageGrey", "imageBinary", "box", "unlv"]
+---
+
+`worker.recognize` accepts an `output` argument that controls which formats are included in the result. Pass an object with the format names you want set to `true`:
+
+```javascript
+const { data } = await worker.recognize(image, options, {
+  text: true,
+  hocr: true,
+  pdf:  true,
+});
+```
+
+<Note>
+  As of Tesseract.js v6, only `text` is returned by default. All other formats are disabled unless you explicitly enable them. This reduces memory and processing overhead when you only need plain text.
+</Note>
+
+The full `OutputFormats` interface:
+
+```typescript
+interface OutputFormats {
+  text:        boolean; // plain text string (default: true)
+  blocks:      boolean; // structured JS object with layout data
+  hocr:        boolean; // hOCR HTML
+  tsv:         boolean; // tab-separated values
+  pdf:         boolean; // PDF as a number array (Uint8Array)
+  box:         boolean; // character bounding box file
+  unlv:        boolean; // UNLV zone file
+  imageColor:  boolean; // preprocessed color image (base64 data URL)
+  imageGrey:   boolean; // preprocessed greyscale image (base64 data URL)
+  imageBinary: boolean; // preprocessed binary image (base64 data URL)
+}
+```
+
+## Available formats
+
+<AccordionGroup>
+
+  <Accordion title="text — plain text string">
+    The recognized text as a plain string. This is the only format enabled by default.
+
+    ```javascript
+    const { data: { text } } = await worker.recognize(image);
+    console.log(text);
+    // "Hello, world!\n"
+    ```
+  </Accordion>
+
+  <Accordion title="blocks — structured layout object">
+    A hierarchical JavaScript object representing the full page layout. This is the richest output format: every element carries a bounding box (`bbox`) and a confidence score.
+
+    The hierarchy is:
+
+    ```
+    Page
+    └── blocks[]
+        └── paragraphs[]
+            └── lines[]
+                └── words[]
+                    └── symbols[]
+    ```
+
+    Each level exposes:
+
+    | Property | Type | Description |
+    |----------|------|-------------|
+    | `text` | `string` | Recognized text at this level |
+    | `confidence` | `number` | Recognition confidence (0–100) |
+    | `bbox` | `{ x0, y0, x1, y1 }` | Bounding box in pixels |
+
+    Words also expose `font_name` and a `choices` array of alternative readings. Symbols carry `is_superscript`, `is_subscript`, and `is_dropcap` flags.
+
+    ```javascript
+    const { data: { blocks } } = await worker.recognize(image, {}, { blocks: true });
+
+    for (const block of blocks) {
+      for (const para of block.paragraphs) {
+        for (const line of para.lines) {
+          for (const word of line.words) {
+            const { text, confidence, bbox } = word;
+            console.log(`"${text}" at (${bbox.x0},${bbox.y0})–(${bbox.x1},${bbox.y1}), confidence: ${confidence}`);
+          }
+        }
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="hocr — hOCR HTML">
+    [hOCR](https://kba.github.io/hocr-spec/) is a standard HTML format that encodes text and bounding boxes together. It is useful when you need to pass Tesseract output to other tools in the hOCR ecosystem.
+
+    ```javascript
+    const { data: { hocr } } = await worker.recognize(image, {}, { hocr: true });
+    console.log(hocr);
+    // <?xml version="1.0" encoding="UTF-8"?>
+    // <!DOCTYPE html PUBLIC ...>
+    // <html ...>
+    //   <body>
+    //     <div class='ocr_page' ...>
+    //       <span class='ocrx_word' title='bbox 36 92 96 116; x_wconf 96'>Hello</span>
+    //     </div>
+    //   </body>
+    // </html>
+    ```
+  </Accordion>
+
+  <Accordion title="tsv — tab-separated values">
+    A tab-separated text file where each row represents one recognized word, including its bounding box coordinates and confidence score. Useful for tabular post-processing or import into spreadsheet tools.
+
+    ```javascript
+    const { data: { tsv } } = await worker.recognize(image, {}, { tsv: true });
+    console.log(tsv);
+    // level	page_num	block_num	par_num	line_num	word_num	left	top	width	height	conf	text
+    // 1	1	0	0	0	0	0	0	1234	56	-1
+    // 2	1	1	0	0	0	36	92	60	24	-1
+    // 5	1	1	1	1	1	36	92	60	24	96	Hello
+    ```
+  </Accordion>
+
+  <Accordion title="pdf — PDF document">
+    A PDF containing the image with an invisible text layer placed over recognized words, making the output searchable. The result is returned as a `number[]` that you convert to a `Uint8Array` for writing or downloading.
+
+    <CodeGroup>
+
+    ```javascript Node.js
+    #!/usr/bin/env node
+    'use strict';
+
+    const path = require('path');
+    const fs = require('fs');
+    const { createWorker } = require('tesseract.js');
+
+    const image = path.resolve(__dirname, '../../tests/assets/images/cosmic.png');
+
+    (async () => {
+      const worker = await createWorker();
+      const { data: { text, pdf } } = await worker.recognize(
+        image,
+        { pdfTitle: 'Example PDF' },
+        { pdf: true }
+      );
+      console.log(text);
+      fs.writeFileSync('tesseract-ocr-result.pdf', Buffer.from(pdf));
+      console.log('Generate PDF: tesseract-ocr-result.pdf');
+      await worker.terminate();
+    })();
+    ```
+
+    ```html Browser
+    <html>
+      <head>
+        <script src="/dist/tesseract.min.js"></script>
+      </head>
+      <body>
+        <div>
+          <input type="file" id="uploader">
+          <button id="download-pdf" disabled>Download PDF</button>
+        </div>
+        <textarea id="board" readonly rows="8" cols="80">Upload an image file</textarea>
+        <script type="module">
+          const { createWorker } = Tesseract;
+          const worker = await createWorker("eng", 1, {
+            corePath: '/node_modules/tesseract.js-core',
+            workerPath: "/dist/worker.min.js",
+            logger: m => console.log(m),
+          });
+
+          const uploader = document.getElementById('uploader');
+          const dlBtn = document.getElementById('download-pdf');
+          let pdf;
+
+          const recognize = async ({ target: { files } }) => {
+            const res = await worker.recognize(files[0], { pdfTitle: "Example PDF" }, { pdf: true });
+            pdf = res.data.pdf;
+            document.getElementById('board').value = res.data.text;
+            dlBtn.disabled = false;
+          };
+
+          const downloadPDF = async () => {
+            const filename = 'tesseract-ocr-result.pdf';
+            const blob = new Blob([new Uint8Array(pdf)], { type: 'application/pdf' });
+            const link = document.createElement('a');
+            if (link.download !== undefined) {
+              const url = URL.createObjectURL(blob);
+              link.setAttribute('href', url);
+              link.setAttribute('download', filename);
+              link.style.visibility = 'hidden';
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+            }
+          };
+
+          uploader.addEventListener('change', recognize);
+          dlBtn.addEventListener('click', downloadPDF);
+        </script>
+      </body>
+    </html>
+    ```
+
+    </CodeGroup>
+
+    Use the `pdfTitle` option to set the document title embedded in the PDF:
+
+    ```javascript
+    await worker.recognize(image, { pdfTitle: 'My Document' }, { pdf: true });
+    ```
+  </Accordion>
+
+  <Accordion title="box — character bounding box file">
+    A Tesseract `.box` file listing the bounding box of every recognized character. This format is primarily used for training Tesseract models.
+
+    ```javascript
+    const { data: { box } } = await worker.recognize(image, {}, { box: true });
+    console.log(box);
+    // H 36 906 48 930 0
+    // e 48 906 56 930 0
+    // l 56 906 60 930 0
+    // l 60 906 66 930 0
+    // o 66 906 76 930 0
+    ```
+  </Accordion>
+
+  <Accordion title="unlv — UNLV zone file">
+    The UNLV zone file format used by some OCR evaluation tools and legacy pipelines.
+
+    ```javascript
+    const { data: { unlv } } = await worker.recognize(image, {}, { unlv: true });
+    console.log(unlv);
+    ```
+  </Accordion>
+
+</AccordionGroup>
+
+## Preprocessed image outputs
+
+Tesseract internally converts the input image through several preprocessing stages before recognition. You can retrieve these intermediate images to inspect what Tesseract actually processed, or to save corrected/deskewed versions of the original.
+
+The images are returned as base64 data URLs. In a browser you can set them directly as the `src` of an `<img>` element. In Node.js you decode and write them to disk.
+
+<CodeGroup>
+
+```html Browser (image-processing.html)
+<html>
+<head>
+  <script src="/dist/tesseract.min.js"></script>
+</head>
+<body>
+  <input type="file" id="uploader">
+
+  <div>
+    <img id="imgOriginal"><p>Color</p>
+    <img id="imgGrey"><p>Greyscale</p>
+    <img id="imgBinary"><p>Binary</p>
+  </div>
+
+  <script>
+    const recognize = async ({ target: { files } }) => {
+      const worker = await Tesseract.createWorker("eng", 1, {
+        workerPath: "/dist/worker.min.js"
+      });
+      const ret = await worker.recognize(
+        files[0],
+        { rotateAuto: true },
+        { imageColor: true, imageGrey: true, imageBinary: true }
+      );
+      document.getElementById("imgOriginal").src = ret.data.imageColor;
+      document.getElementById("imgGrey").src     = ret.data.imageGrey;
+      document.getElementById("imgBinary").src   = ret.data.imageBinary;
+    };
+    document.getElementById('uploader').addEventListener('change', recognize);
+  </script>
+</body>
+</html>
+```
+
+```javascript Node.js (image-processing.js)
+#!/usr/bin/env node
+'use strict';
+
+const path = require('path');
+const fs = require('fs');
+const { createWorker } = require('tesseract.js');
+
+const image = path.resolve(__dirname, '../data/meditations.jpg');
+
+// Tesseract.js returns images as base64 data URLs.
+// This function converts them to Uint8Array for writing to disk.
+const convertImage = (imageSrc) => {
+  const data = atob(imageSrc.split(',')[1])
+    .split('')
+    .map((c) => c.charCodeAt(0));
+  return new Uint8Array(data);
+};
+
+(async () => {
+  const worker = await createWorker();
+  const { data: { imageColor, imageGrey, imageBinary } } = await worker.recognize(
+    image,
+    { rotateAuto: true },
+    { imageColor: true, imageGrey: true, imageBinary: true }
+  );
+
+  fs.writeFileSync('imageColor.png',  convertImage(imageColor));
+  fs.writeFileSync('imageGrey.png',   convertImage(imageGrey));
+  fs.writeFileSync('imageBinary.png', convertImage(imageBinary));
+
+  console.log('Saved: imageColor.png, imageGrey.png, imageBinary.png');
+  await worker.terminate();
+})();
+```
+
+</CodeGroup>
+
+| Format | Type | Description |
+|--------|------|-------------|
+| `imageColor` | `string` (base64 data URL) | Preprocessed image in original color |
+| `imageGrey` | `string` (base64 data URL) | Greyscale version used during recognition |
+| `imageBinary` | `string` (base64 data URL) | Black-and-white binarized version |
+
+<Tip>
+  Enable `rotateAuto: true` in the `options` argument when requesting image outputs to see how Tesseract deskewed or rotated the input image. This is useful for diagnosing recognition problems caused by image orientation.
+</Tip>
+
+## Requesting multiple formats at once
+
+You can enable any combination of formats in a single `recognize` call:
+
+```javascript
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+
+const { data } = await worker.recognize(
+  'image.png',
+  { pdfTitle: 'My Scan' },
+  {
+    text:        true,
+    blocks:      true,
+    hocr:        true,
+    tsv:         true,
+    pdf:         true,
+    imageGrey:   true,
+    imageBinary: true,
+  }
+);
+
+console.log(data.text);    // plain text
+console.log(data.hocr);    // hOCR HTML string
+console.log(data.blocks);  // structured layout object
+// data.pdf is a number[] — convert with new Uint8Array(data.pdf) to write or download
+
+await worker.terminate();
+```

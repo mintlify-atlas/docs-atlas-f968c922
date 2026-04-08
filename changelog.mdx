@@ -1,0 +1,84 @@
+---
+title: "Changelog"
+description: "Summary of major changes across Tesseract.js versions."
+keywords: ["changelog", "release notes", "migration", "breaking changes", "upgrade"]
+---
+
+This page summarizes the highlights for each major version of Tesseract.js. For a complete list of changes, refer to the linked GitHub issues for each version.
+
+## v7
+
+<Note>
+  Tesseract.js v7 requires **Node.js v16 or newer**. (v6 requires Node.js v14 or newer.)
+</Note>
+
+## v6
+
+Full list of changes in [this issue](https://github.com/naptha/tesseract.js/issues/993).
+
+- Fixed memory leak present in previous versions
+- Overall reductions in runtime and memory usage
+
+<Warning>
+  **Breaking changes in v6:**
+
+  - All output formats other than `text` are disabled by default. To re-enable an output format such as `hocr`, pass the option explicitly:
+
+    ```javascript
+    worker.recognize(image, {}, { hocr: true })
+    ```
+
+  - Minor changes to the structure of the JavaScript object (`blocks`) output. See the [full issue](https://github.com/naptha/tesseract.js/issues/993) for details.
+</Warning>
+
+## v5
+
+Full list of changes in [this issue](https://github.com/naptha/tesseract.js/issues/820).
+
+- Significantly smaller files by default: **54% smaller for English**, **73% smaller for Chinese**
+  - Results in approximately 50% reduction in runtime for first-time users who do not have files cached yet
+- Significantly lower memory usage
+
+<Warning>
+  **Breaking changes in v5:**
+
+  - `createWorker` arguments changed. Setting a non-default language and OEM now happens directly in `createWorker`:
+
+    ```javascript
+    // v5+
+    const worker = await createWorker("chi_sim", 1);
+    ```
+
+  - `worker.initialize` and `worker.loadLanguage` should be removed from your code.
+  - See the [full issue](https://github.com/naptha/tesseract.js/issues/820) for the complete list of breaking changes.
+</Warning>
+
+<Note>
+  Upgrading from v2 to v5? See [this migration guide](https://github.com/naptha/tesseract.js/issues/771).
+</Note>
+
+## v4
+
+Full list of changes in [this issue](https://github.com/naptha/tesseract.js/issues/662).
+
+- Added rotation preprocessing options, including auto-rotate, for significantly better recognition accuracy
+- Processed images (rotated, grayscale, binary) can now be retrieved
+- Improved support for parallel processing using schedulers
+
+<Warning>
+  **Breaking changes in v4:**
+
+  - `createWorker` is now async and must be awaited:
+
+    ```javascript
+    // v4+
+    const worker = await createWorker("eng");
+    ```
+
+  - The `getPDF` function has been replaced by the `pdf` recognize option:
+
+    ```javascript
+    // v4+
+    await worker.recognize(image, { pdf: true });
+    ```
+</Warning>

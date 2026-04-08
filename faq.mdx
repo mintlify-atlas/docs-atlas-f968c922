@@ -1,0 +1,125 @@
+---
+title: "FAQ"
+description: "Frequently asked questions about Tesseract.js."
+keywords: ["faq", "troubleshooting", "frameworks", "traineddata", "ocr"]
+---
+
+## Project scope
+
+<AccordionGroup>
+  <Accordion title="What is the scope of this project?">
+    Tesseract.js is the JavaScript/WebAssembly port of the Tesseract OCR engine. The underlying Tesseract recognition engine is not modified in any way. If you encounter bugs caused by the Tesseract engine, you may open an issue here to raise awareness for other users, but fixing those bugs is outside the scope of this repository.
+
+    If you encounter a Tesseract bug you would like to see fixed, confirm the behavior is the same in the [main (CLI) version](https://github.com/tesseract-ocr/tesseract) of Tesseract and then open an issue in that repository.
+  </Accordion>
+
+  <Accordion title="Does Tesseract.js support PDF files?">
+    No. Tesseract.js does not support PDF files. If you need to run OCR on PDF files, consider the following options:
+
+    **Use Scribe.js**
+
+    [Scribe.js](https://github.com/scribeocr/scribe.js) is a library that builds on Tesseract.js and includes additional features, including native PDF support. Scribe.js supports running OCR on PDF files and can also extract text directly from text-native PDF files, which is significantly faster and more accurate than running OCR.
+
+    **Render PDFs to images**
+
+    The only way to recognize PDF files using Tesseract.js is to use a third-party library to render the `.pdf` file to a series of `.png` images, and then recognize those images using Tesseract.js. Libraries to consider:
+
+    1. [PDF.js](https://github.com/mozilla/pdf.js/) (Apache-2.0 license)
+    2. [muPDF](https://github.com/ArtifexSoftware/mupdf) (AGPL-3.0 license)
+  </Accordion>
+
+  <Accordion title="Is handwritten text supported?">
+    No. The Tesseract OCR model is built around assumptions that only hold for printed text. No combination of options will significantly improve performance with handwritten text. Unless your handwriting closely resembles printed text, results will be poor.
+  </Accordion>
+</AccordionGroup>
+
+## Frameworks
+
+<AccordionGroup>
+  <Accordion title="What JavaScript frameworks are supported?">
+    Tesseract.js supports all frameworks that support JavaScript and WebAssembly. The only common JavaScript framework known to **not** be supported is React Native, as it does not support WebAssembly.
+  </Accordion>
+
+  <Accordion title="Why am I getting a `Cannot find module` error in my project?">
+    If you can run the examples in the [examples directory](https://github.com/naptha/tesseract.js/tree/master/examples) but get a `Cannot find module` error inside your framework, this indicates the main Tesseract.js thread is unable to find the worker code.
+
+    This can be resolved by manually setting the `workerPath` argument to point to the local copy of the worker script. For example, the following resolved the issue for one Node.js user:
+
+    ```javascript
+    const worker = await createWorker("eng", 1, {
+      workerPath: "./node_modules/tesseract.js/src/worker-script/node/index.js"
+    });
+    ```
+
+    You may need to adjust the file path to match your project structure.
+
+    <Note>
+      Tesseract.js workers run in their own web worker (browser) or worker thread (Node.js) using a separate entry point. When Tesseract.js is used standalone, this entry point is identified automatically. However, build systems used by various frameworks may copy files in a way that breaks Tesseract.js's assumptions about file locations.
+    </Note>
+
+    Set `workerPath` to:
+    - **Node.js**: `worker-script/node/index.js`
+    - **Browser**: `worker.min.js`
+  </Accordion>
+</AccordionGroup>
+
+## Recognizing text
+
+<AccordionGroup>
+  <Accordion title="Are PDF files supported?">
+    No. See the [Project scope](#project-scope) section above for options to work around this limitation.
+  </Accordion>
+
+  <Accordion title="What configuration settings should I use?">
+    Default settings provide optimal results for most users. If you want to experiment with configuration, Tesseract includes many settings to tune — the vast majority are documented in the [main Tesseract project](https://github.com/tesseract-ocr/tesseract), not here.
+
+    Because the core recognition engine is inherited from the main Tesseract project, all configuration settings work identically in Tesseract.js. For questions about configuring recognition settings (for example, noise removal aggressiveness or settings for license plates), you are more likely to find answers in the Tesseract documentation and discussions than in this repository.
+  </Accordion>
+
+  <Accordion title="Is handwritten text supported?">
+    No. See the [Project scope](#project-scope) section above for details.
+  </Accordion>
+
+  <Accordion title="Why am I getting different results compared to the Tesseract CLI?">
+    Tesseract.js should produce results identical to the Tesseract CLI when the settings, language data, and version are the same. If you observe differences, follow these troubleshooting steps:
+
+    **1. Confirm parameters are identical**
+
+    Manually set `oem` and `psm` in both to account for different defaults:
+
+    | Setting | Tesseract.js default | Tesseract CLI default |
+    |---------|---------------------|-----------------------|
+    | `oem`   | `1` (LSTM only)     | `2` (LSTM + legacy fallback) |
+    | `psm`   | `6` (PSM_SINGLE_BLOCK) | `3` (PSM_AUTO) |
+
+    Also confirm that all other user-set parameters are identical.
+
+    **2. Confirm language data is identical**
+
+    - With `oem` `0` or `2`, Tesseract.js uses language files from the [tessdata](https://github.com/naptha/tessdata/tree/gh-pages/4.0.0) repo (sourced from the main Tesseract [tessdata](https://github.com/tesseract-ocr/tessdata) repository).
+    - With `oem` `1`, Tesseract.js uses [integerized language files](https://github.com/naptha/tessdata/tree/gh-pages/4.0.0_best_int) based on [tessdata_best](https://github.com/tesseract-ocr/tessdata_best). This is equivalent to the LSTM language files in the main `tessdata` repo.
+
+    **3. Confirm the version is identical**
+
+    Using a different version of Tesseract may result in different recognition results. The exact version of Tesseract used by Tesseract.js can be found by checking the `tesseract` submodule at [tesseract.js-core](https://github.com/naptha/tesseract.js-core/tree/master/third_party).
+
+    If results still differ after confirming settings, language data, and version are identical, open a GitHub issue with a reproducible example.
+  </Accordion>
+</AccordionGroup>
+
+## Trained data
+
+<AccordionGroup>
+  <Accordion title="How does Tesseract.js download and cache *.traineddata files?">
+    When loading a language model, Tesseract.js first checks if the `.traineddata` file already exists locally:
+
+    - **Browser**: [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API)
+    - **Node.js**: the filesystem (`fs`), in the folder where you execute the command
+
+    If the file does not exist, Tesseract.js fetches `*.traineddata.gz` from [tessdata](https://github.com/naptha/tessdata), unzips it, and stores it in IndexedDB or on the filesystem. You can delete the cached file manually and it will be downloaded again on the next run.
+  </Accordion>
+
+  <Accordion title="How can I train my own *.traineddata?">
+    See the training documentation from the main [Tesseract project](https://tesseract-ocr.github.io/tessdoc/) for instructions on how to train custom language data.
+  </Accordion>
+</AccordionGroup>

@@ -1,0 +1,207 @@
+---
+title: "Performance guide"
+description: "Strategies to minimize setup time and recognition runtime in Tesseract.js."
+keywords: ["performance", "speed", "optimization", "caching", "scheduler", "worker", "corePath", "langPath"]
+---
+
+Tesseract.js performance falls into two categories: **setup time** (loading workers and language data) and **recognition runtime** (running OCR on an image). The strategies below address both. Some of them — such as using "fast" language data — trade accuracy for speed, so benchmark your specific use case before adopting them.
+
+<Note>
+  When you test Tesseract.js yourself, language data is served from cache and setup time feels fast. Your users experience a cold start the first time they visit. To simulate that, pass `cacheMethod: 'none'` to `createWorker` while testing, then remove it before you ship.
+</Note>
+
+## Reducing setup time
+
+### Reuse workers
+
+A worker is expensive to create: it initializes the WASM engine, downloads language data, and starts a background thread. Creating a fresh worker for every image wastes all of that work.
+
+<CodeGroup>
+
+```javascript Avoid — new worker per image
+import { createWorker } from 'tesseract.js';
+
+// Bad: creates, loads, and destroys a worker for every single image
+for (const image of images) {
+  const worker = await createWorker('eng');
+  const { data: { text } } = await worker.recognize(image);
+  console.log(text);
+  await worker.terminate();
+}
+```
+
+```javascript Recommended — one worker, many images
+import { createWorker } from 'tesseract.js';
+
+// Good: create the worker once, reuse it
+const worker = await createWorker('eng');
+
+for (const image of images) {
+  const { data: { text } } = await worker.recognize(image);
+  console.log(text);
+}
+
+await worker.terminate();
+```
+
+</CodeGroup>
+
+### Set up workers ahead of time
+
+Rather than creating a worker when the user first requests OCR, create it as early as possible in your application lifecycle. The worker will be ready instantly when needed.
+
+The example below initializes the worker as soon as the page loads, so recognition starts immediately after a user picks a file:
+
+```html browser (basic-efficient.html)
+<!DOCTYPE HTML>
+<html>
+  <head>
+    <script src="/dist/tesseract.min.js"></script>
+  </head>
+  <body>
+    <input type="file" id="uploader" multiple>
+    <script type="module">
+
+      // Worker is created once at page load, not when the user uploads a file.
+      const worker = await Tesseract.createWorker("eng", 1, {
+          corePath: '../../node_modules/tesseract.js-core',
+          workerPath: "/dist/worker.min.js",
+          logger: function(m){ console.log(m); }
+        });
+
+      const recognize = async function(evt) {
+        const files = evt.target.files;
+        for (let i = 0; i < files.length; i++) {
+          const ret = await worker.recognize(files[i]);
+          console.log(ret.data.text);
+        }
+      }
+
+      document.getElementById('uploader').addEventListener('change', recognize);
+    </script>
+  </body>
+</html>
+```
+
+<Tip>
+  Choose the right moment to initialize. If only a small fraction of your users need OCR, loading ~15 MB of code and language data on every page visit is wasteful. Consider triggering initialization when the user signals intent (for example, clicking an "Upload for OCR" button) rather than on page load.
+</Tip>
+
+### Do not disable language data caching
+
+Language data files range from ~2 MB for common languages (like English) to ~20 MB for some combinations (for example, Legacy OEM with Chinese Simplified). Tesseract.js caches these files after the first download so subsequent runs are instant.
+
+Older versions of Tesseract.js had caching bugs that led some users to set `cacheMethod: 'none'` or `cacheMethod: 'refresh'`. These bugs were fixed in [v4.0.6](https://github.com/naptha/tesseract.js/releases/tag/v4.0.6). If you have either of those options set, remove them and use the default caching behavior.
+
+```javascript
+// Remove cacheMethod overrides — let Tesseract.js cache by default
+const worker = await createWorker('eng', 1, {
+  // cacheMethod: 'none',    ← remove this
+  // cacheMethod: 'refresh', ← and this
+});
+```
+
+## Reducing recognition runtime
+
+### Use the latest version of Tesseract.js
+
+Recognition speed improves significantly with each major version. Tesseract.js v2 (now deprecated) is up to 10× slower than the current release on some images. Always use the latest version.
+
+### Do not set `corePath` to a single `.js` file
+
+Tesseract.js ships four WASM build variants and selects the best one for each user's device at runtime:
+
+| File | When used |
+|------|-----------|
+| `tesseract-core.wasm.js` | Devices without SIMD support |
+| `tesseract-core-simd.wasm.js` | Devices with SIMD (fast path) |
+| `tesseract-core-lstm.wasm.js` | LSTM-only, no SIMD |
+| `tesseract-core-simd-lstm.wasm.js` | LSTM-only, with SIMD |
+
+When you set `corePath`, point it to a **directory** that contains all four files — not to any single file:
+
+<CodeGroup>
+
+```javascript Avoid — single .js file
+const worker = await createWorker('eng', 1, {
+  // Bad: forces one build regardless of device capabilities
+  corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.0.0/tesseract-core-simd.wasm.js',
+});
+```
+
+```javascript Recommended — directory
+const worker = await createWorker('eng', 1, {
+  // Good: Tesseract.js picks the right build automatically
+  corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.0.0',
+});
+```
+
+</CodeGroup>
+
+<Warning>
+  Pointing `corePath` to a single `.js` file either forces the non-SIMD build (significantly slower) or the SIMD build (fails on devices that do not support SIMD). Both outcomes are worse than letting Tesseract.js choose automatically.
+</Warning>
+
+### Consider "fast" language data
+
+By default, Tesseract.js uses language data optimized for recognition quality. A speed-optimized variant is also available. You can try it by setting `langPath` to the fast tessdata host:
+
+```javascript
+const worker = await createWorker('eng', 1, {
+  langPath: 'https://tessdata.projectnaptha.com/4.0.0_fast',
+});
+```
+
+<Note>
+  The impact of fast language data on speed and accuracy varies by language and image type. Benchmark your specific workload before committing to this setting.
+</Note>
+
+## Parallel jobs with schedulers
+
+When you need to process many images concurrently, use a scheduler with a fixed pool of workers. This keeps memory usage predictable and avoids creating an unbounded number of workers.
+
+```javascript
+import { createWorker, createScheduler } from 'tesseract.js';
+
+const scheduler = createScheduler();
+
+// Create a fixed pool — do not scale workers unboundedly
+const workerCount = 4;
+await Promise.all(
+  Array.from({ length: workerCount }, async () => {
+    const worker = await createWorker('eng');
+    scheduler.addWorker(worker);
+  })
+);
+
+// Submit all jobs; scheduler dispatches to the next free worker
+const results = await Promise.all(
+  images.map((image) => scheduler.addJob('recognize', image))
+);
+
+await scheduler.terminate();
+```
+
+<Warning>
+  Never create a new worker for each parallel job. Each Tesseract.js worker consumes significant memory. Creating an unbounded number of workers will exhaust system resources and cause crashes. Always use a scheduler with a fixed pool size.
+</Warning>
+
+## Memory growth in long-running processes
+
+WebAssembly memory can only grow — it is never released back to the operating system while the worker is alive. Processing a large image permanently increases the worker's memory footprint.
+
+For long-running Node.js servers, periodically terminate and recreate your workers (or the entire scheduler) to keep memory bounded. Every 500 jobs is a reasonable starting point.
+
+```javascript
+let jobCount = 0;
+const RESET_AFTER = 500;
+
+async function recognizeWithReset(imagePath) {
+  if (jobCount > 0 && jobCount % RESET_AFTER === 0) {
+    await scheduler.terminate();
+    scheduler = await buildScheduler(); // recreate the worker pool
+  }
+  jobCount++;
+  return scheduler.addJob('recognize', imagePath);
+}
+```

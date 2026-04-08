@@ -1,0 +1,171 @@
+---
+title: "Worker file system"
+description: "Read, write, and manage files in the worker's in-memory WebAssembly file system."
+---
+
+Tesseract.js runs inside a WebAssembly module that includes an in-memory file system called **MEMFS** (Emscripten's memory file system). This file system is isolated from the host OS — it exists only within the WASM runtime and is lost when the worker terminates.
+
+The worker exposes convenience methods for common file operations, as well as a generic `FS` method for full access to the Emscripten FS API.
+
+<Note>
+  All file system methods return `Promise<ConfigResult>`. The resolved value contains `{ jobId, data }` where `data` is the return value of the underlying FS operation.
+</Note>
+
+---
+
+## worker.writeText()
+
+Write a UTF-8 text file to MEMFS.
+
+### Signature
+
+```typescript
+worker.writeText(path: string, text: string, jobId?: string): Promise<ConfigResult>
+```
+
+### Parameters
+
+<ParamField path="path" type="string" required>
+  Destination file path inside MEMFS (e.g., `'wordlist.txt'`).
+</ParamField>
+
+<ParamField path="text" type="string" required>
+  Text content to write.
+</ParamField>
+
+<ParamField path="jobId" type="string">
+  Optional job identifier.
+</ParamField>
+
+### Example
+
+```javascript
+await worker.writeText('wordlist.txt', 'hello\nworld\n');
+```
+
+---
+
+## worker.readText()
+
+Read a UTF-8 text file from MEMFS.
+
+### Signature
+
+```typescript
+worker.readText(path: string, jobId?: string): Promise<ConfigResult>
+```
+
+### Parameters
+
+<ParamField path="path" type="string" required>
+  Path of the file to read inside MEMFS.
+</ParamField>
+
+<ParamField path="jobId" type="string">
+  Optional job identifier.
+</ParamField>
+
+### Example
+
+```javascript
+const { data } = await worker.readText('wordlist.txt');
+console.log(data); // 'hello\nworld\n'
+```
+
+---
+
+## worker.removeFile()
+
+Remove a file from MEMFS to free memory.
+
+### Signature
+
+```typescript
+worker.removeFile(path: string, jobId?: string): Promise<ConfigResult>
+```
+
+### Parameters
+
+<ParamField path="path" type="string" required>
+  Path of the file to remove inside MEMFS.
+</ParamField>
+
+<ParamField path="jobId" type="string">
+  Optional job identifier.
+</ParamField>
+
+### Example
+
+```javascript
+await worker.removeFile('wordlist.txt');
+```
+
+---
+
+## worker.FS()
+
+Generic access to the Emscripten FS API. Use this for operations not covered by the convenience methods above.
+
+### Signature
+
+```typescript
+worker.FS(method: string, args: any[], jobId?: string): Promise<ConfigResult>
+```
+
+### Parameters
+
+<ParamField path="method" type="string" required>
+  The Emscripten FS method name (e.g., `'readFile'`, `'writeFile'`, `'unlink'`, `'mkdir'`). See the [Emscripten Filesystem API](https://emscripten.org/docs/api_reference/Filesystem-API.html) for all available methods.
+</ParamField>
+
+<ParamField path="args" type="any[]" required>
+  Array of arguments to pass to the FS method.
+</ParamField>
+
+<ParamField path="jobId" type="string">
+  Optional job identifier.
+</ParamField>
+
+### Example
+
+```javascript
+// Equivalent to worker.writeText('tmp.txt', 'Hi\nTesseract.js\n')
+await worker.FS('writeFile', ['tmp.txt', 'Hi\nTesseract.js\n']);
+
+// Read a file as a Uint8Array
+const { data } = await worker.FS('readFile', ['tmp.txt']);
+
+// Remove a file
+await worker.FS('unlink', ['tmp.txt']);
+
+// Create a directory
+await worker.FS('mkdir', ['/data']);
+```
+
+---
+
+## Full example
+
+The following example writes a custom word list to MEMFS, sets Tesseract to use it via `user_words_file`, runs recognition, then cleans up.
+
+```javascript
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+
+// Write a custom word list
+await worker.writeText('user-words.txt', 'Tesseract\nWebAssembly\nOCR\n');
+
+// Point Tesseract at the file (requires the file to be in MEMFS)
+await worker.setParameters({
+  user_words_file: 'user-words.txt',
+});
+
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+
+// Clean up the file to free MEMFS memory
+await worker.removeFile('user-words.txt');
+
+await worker.terminate();
+```

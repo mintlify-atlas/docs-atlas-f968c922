@@ -1,0 +1,166 @@
+---
+title: "Self-hosting assets"
+description: "How to host Tesseract.js workers, WASM core files, and language data on your own infrastructure instead of relying on a CDN."
+keywords: ["self-host", "local", "workerPath", "corePath", "langPath", "air-gapped", "offline", "cdn"]
+---
+
+By default, Tesseract.js loads its worker script, WASM engine, and language data from public CDNs. For most projects this is fine. However, you may want to self-host these assets when:
+
+<CardGroup cols={3}>
+  <Card title="Air-gapped environments" icon="wifi-off">
+    Your deployment has no outbound internet access.
+  </Card>
+  <Card title="Performance" icon="gauge">
+    You want assets served from your own infrastructure closer to users.
+  </Card>
+  <Card title="Compliance" icon="shield-check">
+    Your policy requires all assets to be served from domains you control.
+  </Card>
+</CardGroup>
+
+## How Tesseract.js loads its assets
+
+Understanding the loading chain helps you know which paths to override:
+
+```
+Your code (main thread)
+  └── workerPath  →  worker.js         (background thread: JS entry point)
+                        └── corePath  →  tesseract-core-*.wasm.js  (WASM engine)
+                              └── langPath  →  <lang>.traineddata.gz  (language model)
+```
+
+All three paths are set as options on `createWorker`. Only the paths you customize need to be specified — any omitted path falls back to its CDN default.
+
+## Configuration
+
+```javascript
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng', 1, {
+  workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@v5.0.0/dist/worker.min.js',
+  langPath:   'https://tessdata.projectnaptha.com/4.0.0',
+  corePath:   'https://cdn.jsdelivr.net/npm/tesseract.js-core@v5.0.0',
+});
+```
+
+### `workerPath`
+
+A URL pointing to `worker.min.js` (or `worker.js`). This file is included in the `tesseract.js` npm package under `dist/`.
+
+Copy `dist/worker.min.js` to your server and set `workerPath` to its URL:
+
+```javascript
+const worker = await createWorker('eng', 1, {
+  workerPath: '/assets/tesseract/worker.min.js',
+});
+```
+
+### `langPath`
+
+A URL prefix for the directory that contains `.traineddata.gz` files. The worker constructs the full URL as:
+
+```
+langPath + langCode + '.traineddata.gz'
+```
+
+For example, with `langPath: '/tessdata'` and language `eng`, the worker fetches:
+
+```
+/tessdata/eng.traineddata.gz
+```
+
+Download the `.traineddata.gz` files you need from the [tessdata repository](https://github.com/naptha/tessdata) and place them in a directory served by your web server or file server.
+
+<CodeGroup>
+
+```javascript Browser — remote URL
+const worker = await createWorker('eng', 1, {
+  langPath: 'https://your-cdn.example.com/tessdata',
+});
+```
+
+```javascript Node.js — local filesystem path
+const path = require('path');
+const { createWorker } = require('tesseract.js');
+
+const worker = await createWorker('eng', 1, {
+  langPath: path.resolve(__dirname, './tessdata'),
+});
+```
+
+</CodeGroup>
+
+<Note>
+  In Node.js, `langPath` is typically the only option you need to customize. The WASM core loads from npm and the worker script runs in a Node.js worker thread without a separate download.
+</Note>
+
+### `corePath`
+
+A URL pointing to the directory that contains the four WASM build variants from the [`tesseract.js-core`](https://www.npmjs.com/package/tesseract.js-core) package. Tesseract.js selects the correct file at runtime based on the user's device capabilities.
+
+<Warning>
+  Set `corePath` to a **directory**, not to a specific `.js` file. Tesseract.js must be able to choose among all four variants to deliver the best performance and broadest compatibility.
+
+  Pointing `corePath` at a single file either forces the non-SIMD build (significantly slower) or the SIMD-only build (fails on devices without SIMD support).
+</Warning>
+
+The four required files are:
+
+| File | Purpose |
+|------|---------|
+| `tesseract-core.wasm.js` | No SIMD — broadest compatibility |
+| `tesseract-core-simd.wasm.js` | SIMD — faster on modern CPUs |
+| `tesseract-core-lstm.wasm.js` | LSTM-only, no SIMD |
+| `tesseract-core-simd-lstm.wasm.js` | LSTM-only, with SIMD |
+
+Install `tesseract.js-core` and copy or serve all four files from a path your browser can reach:
+
+```bash
+npm install tesseract.js-core
+```
+
+```javascript
+const worker = await createWorker('eng', 1, {
+  // Point to the directory containing all 4 files
+  corePath: '/node_modules/tesseract.js-core',
+});
+```
+
+## Complete example
+
+The example below uses all three custom paths. This is a typical setup for a browser app that serves all Tesseract.js assets from its own origin:
+
+```javascript
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng', 1, {
+  workerPath: '/assets/tesseract/worker.min.js',
+  langPath:   '/assets/tesseract/tessdata',
+  corePath:   '/assets/tesseract/core',
+  logger:     m => console.log(m),
+});
+
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+With this configuration, no requests leave your origin. The worker script, WASM engine, and language data are all served from `/assets/tesseract/`.
+
+## Node.js: minimal configuration
+
+In Node.js, the WASM engine loads directly from the installed npm package, so you typically only need to set `langPath` if you want to use locally stored language data rather than having Tesseract.js download it automatically:
+
+```javascript
+const path = require('path');
+const { createWorker } = require('tesseract.js');
+
+const worker = await createWorker('eng', 1, {
+  langPath: path.resolve(__dirname, './tessdata'),
+  cachePath: path.resolve(__dirname, './tessdata-cache'),
+});
+
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```

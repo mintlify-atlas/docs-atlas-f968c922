@@ -1,0 +1,136 @@
+---
+title: "Image formats"
+description: "Supported image file formats and input data types for Tesseract.js recognize and detect calls."
+---
+
+The `worker.recognize` and `worker.detect` functions accept an `image` parameter. The image must be both a **supported format** and a **supported data type**.
+
+## Supported file formats
+
+Tesseract.js can read the following image formats:
+
+- `bmp`
+- `jpg` / `jpeg`
+- `png`
+- `pbm`
+- `webp`
+- `gif` (non-animated only)
+
+<Note>
+  Animated GIFs are not supported. Only the first frame would be processed, so pass a static image instead.
+</Note>
+
+## Supported input types
+
+The data type you pass determines how Tesseract.js loads the image. Some types are only available in certain environments.
+
+<Tabs>
+  <Tab title="Browser and Node.js">
+    | Type | Example |
+    |------|---------|
+    | Base64-encoded string | `"data:image/png;base64,iVBORw0KGgo..."` |
+    | `Buffer` | `fs.readFileSync('image.png')` |
+  </Tab>
+  <Tab title="Browser only">
+    | Type | Example |
+    |------|---------|
+    | `File` object | From `<input type="file">` |
+    | `Blob` object | From `fetch` or `new Blob(...)` |
+    | `<img>` element | `document.querySelector('img')` |
+    | `<canvas>` element | `document.querySelector('canvas')` |
+  </Tab>
+  <Tab title="Node.js only">
+    | Type | Example |
+    |------|---------|
+    | File path string | `'/path/to/image.png'` or a URL string |
+  </Tab>
+</Tabs>
+
+## Examples
+
+<CodeGroup>
+
+```javascript Browser — File input
+const fileInput = document.querySelector('input[type="file"]');
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files[0]; // File object
+  const worker = await Tesseract.createWorker('eng');
+  const { data: { text } } = await worker.recognize(file);
+  console.log(text);
+  await worker.terminate();
+});
+```
+
+```javascript Browser — canvas element
+const canvas = document.querySelector('canvas');
+const worker = await Tesseract.createWorker('eng');
+const { data: { text } } = await worker.recognize(canvas);
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Node.js — file path
+const path = require('path');
+const { createWorker } = require('tesseract.js');
+
+const image = path.resolve(__dirname, 'image.png');
+
+(async () => {
+  const worker = await createWorker('eng');
+  const { data: { text } } = await worker.recognize(image);
+  console.log(text);
+  await worker.terminate();
+})();
+```
+
+```javascript Node.js — Buffer
+const fs = require('fs');
+const { createWorker } = require('tesseract.js');
+
+(async () => {
+  const image = fs.readFileSync('image.png'); // Buffer
+  const worker = await createWorker('eng');
+  const { data: { text } } = await worker.recognize(image);
+  console.log(text);
+  await worker.terminate();
+})();
+```
+
+```javascript Base64 string (browser or Node.js)
+const { createWorker } = require('tesseract.js');
+
+const base64Image = 'data:image/png;base64,iVBORw0KGgo...';
+
+(async () => {
+  const worker = await createWorker('eng');
+  const { data: { text } } = await worker.recognize(base64Image);
+  console.log(text);
+  await worker.terminate();
+})();
+```
+
+</CodeGroup>
+
+## Important: format and type must both be supported
+
+Passing a valid type containing unsupported data will fail. For example:
+
+<CardGroup cols={2}>
+  <Card title="Supported" icon="circle-check">
+    A `Buffer` containing a PNG image — both the type (`Buffer`) and the format (`png`) are supported.
+  </Card>
+  <Card title="Not supported" icon="circle-x">
+    A `Buffer` containing raw pixel data — the type is valid but the content is not a recognized image format.
+  </Card>
+</CardGroup>
+
+## Tips for better recognition accuracy
+
+<Tip>
+  Use images with sufficient resolution. Very small text or low-DPI scans produce poor results. A resolution of at least 300 DPI is recommended for scanned documents.
+</Tip>
+
+- Use high-contrast images with a clear background.
+- Avoid heavy JPEG compression, which introduces artifacts around text.
+- Prefer PNG or BMP for screenshots and synthetic images; JPEG is fine for photographs.
+- If recognition quality is poor, try converting the image to grayscale or increasing contrast before passing it to the worker.

@@ -1,0 +1,236 @@
+---
+title: "Scheduler methods"
+description: "Add workers, submit jobs, inspect the queue, and terminate a Tesseract.js scheduler."
+---
+
+A `Scheduler` is returned by `createScheduler`. It manages a pool of workers and a FIFO job queue, dispatching each job to the next idle worker.
+
+See [createScheduler()](/api/create-scheduler) for an overview and setup example.
+
+---
+
+## scheduler.addWorker()
+
+Add a worker to the scheduler's worker pool.
+
+### Signature
+
+```typescript
+scheduler.addWorker(worker: Worker): string
+```
+
+### Parameters
+
+<ParamField path="worker" type="Worker" required>
+  A worker created with `createWorker`. A worker should only be added to one scheduler.
+</ParamField>
+
+### Return value
+
+Returns the `workerId` string assigned to this worker.
+
+### Example
+
+```javascript
+import { createWorker, createScheduler } from 'tesseract.js';
+
+const scheduler = createScheduler();
+const worker = await createWorker('eng');
+const workerId = scheduler.addWorker(worker);
+console.log(workerId); // e.g. 'Worker-0'
+```
+
+---
+
+## scheduler.addJob()
+
+Add a job to the queue. The scheduler dispatches it to the next available worker.
+
+### Signature
+
+```typescript
+scheduler.addJob(
+  action: 'recognize',
+  ...args: Parameters<Worker['recognize']>
+): Promise<RecognizeResult>
+
+scheduler.addJob(
+  action: 'detect',
+  ...args: Parameters<Worker['detect']>
+): Promise<DetectResult>
+```
+
+### Parameters
+
+<ParamField path="action" type="'recognize' | 'detect'" required>
+  The action to perform. Must match a worker method.
+</ParamField>
+
+<ParamField path="...args" type="any[]" required>
+  Arguments forwarded to the corresponding worker method. For `'recognize'`, these are `(image, options?, output?, jobId?)`. For `'detect'`, these are `(image, jobId?)`.
+</ParamField>
+
+### Return value
+
+Returns a `Promise` that resolves with the same value as calling the corresponding method directly on a worker:
+
+- `'recognize'` → `Promise<RecognizeResult>`
+- `'detect'` → `Promise<DetectResult>`
+
+<Warning>
+  You must add at least one worker before calling `addJob`. Submitting a job to a scheduler with no workers throws immediately.
+</Warning>
+
+### Example
+
+```javascript
+// Recognize
+const { data: { text } } = await scheduler.addJob('recognize', 'image.png');
+
+// Recognize with options and output flags
+const { data } = await scheduler.addJob(
+  'recognize',
+  'image.png',
+  { rectangle: { top: 0, left: 0, width: 200, height: 50 } },
+  { text: true, hocr: true }
+);
+
+// Detect orientation and script (requires legacyCore/legacyLang workers)
+const { data: detectData } = await scheduler.addJob('detect', 'image.png');
+```
+
+---
+
+## scheduler.getQueueLen()
+
+Return the number of jobs currently waiting in the queue (not yet dispatched to a worker).
+
+### Signature
+
+```typescript
+scheduler.getQueueLen(): number
+```
+
+### Example
+
+```javascript
+console.log(scheduler.getQueueLen()); // 0
+scheduler.addJob('recognize', 'a.png');
+scheduler.addJob('recognize', 'b.png');
+console.log(scheduler.getQueueLen()); // varies depending on worker availability
+```
+
+---
+
+## scheduler.getNumWorkers()
+
+Return the total number of workers that have been added to the scheduler.
+
+### Signature
+
+```typescript
+scheduler.getNumWorkers(): number
+```
+
+### Example
+
+```javascript
+const scheduler = createScheduler();
+console.log(scheduler.getNumWorkers()); // 0
+scheduler.addWorker(await createWorker('eng'));
+console.log(scheduler.getNumWorkers()); // 1
+```
+
+---
+
+## scheduler.terminate()
+
+Terminate all workers in the pool and clear the job queue.
+
+### Signature
+
+```typescript
+scheduler.terminate(): Promise<any>
+```
+
+### Example
+
+```javascript
+await scheduler.terminate();
+```
+
+<Tip>
+  Calling `scheduler.terminate()` also terminates every worker added to it. You do not need to call `worker.terminate()` separately for workers managed by a scheduler.
+</Tip>
+
+---
+
+## Full workflow example
+
+The following example uses a 4-worker scheduler to process a batch of images in parallel.
+
+<CodeGroup>
+
+```javascript ESM
+import { createWorker, createScheduler } from 'tesseract.js';
+
+const scheduler = createScheduler();
+
+// Spin up 4 workers in parallel
+await Promise.all(
+  Array.from({ length: 4 }, async () => {
+    const worker = await createWorker('eng');
+    scheduler.addWorker(worker);
+  })
+);
+
+console.log(`Workers: ${scheduler.getNumWorkers()}`); // 4
+
+const imageUrls = [
+  'https://example.com/img1.png',
+  'https://example.com/img2.png',
+  'https://example.com/img3.png',
+  'https://example.com/img4.png',
+  'https://example.com/img5.png',
+];
+
+const results = await Promise.all(
+  imageUrls.map((url) =>
+    scheduler.addJob('recognize', url).then(({ data: { text } }) => text)
+  )
+);
+
+results.forEach((text, i) => {
+  console.log(`Image ${i + 1}:`, text);
+});
+
+await scheduler.terminate();
+```
+
+```javascript CommonJS
+const { createWorker, createScheduler } = require('tesseract.js');
+
+(async () => {
+  const scheduler = createScheduler();
+
+  const workerCount = 4;
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      const worker = await createWorker('eng', 1, { cachePath: '.' });
+      scheduler.addWorker(worker);
+    })
+  );
+
+  const images = ['img1.png', 'img2.png', 'img3.png'];
+
+  const results = await Promise.all(
+    images.map((img) => scheduler.addJob('recognize', img))
+  );
+
+  results.forEach(({ data: { text } }) => console.log(text));
+
+  await scheduler.terminate();
+})();
+```
+
+</CodeGroup>

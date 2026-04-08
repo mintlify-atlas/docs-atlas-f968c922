@@ -1,0 +1,171 @@
+---
+title: "Workers and schedulers"
+description: "Understand the two ways to run OCR jobs in Tesseract.js: single workers for simple use cases and schedulers for parallel processing at scale."
+---
+
+## What is a worker?
+
+A worker is the core execution unit in Tesseract.js. It manages a single Tesseract WebAssembly instance and exposes methods for recognition, language loading, and parameter configuration.
+
+- In **browsers**, a worker runs inside a [Web Worker](https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API), keeping OCR off the main thread so your UI stays responsive.
+- In **Node.js**, a worker runs in a [worker thread](https://nodejs.org/api/worker_threads.html).
+
+You create a worker with `createWorker`, passing the language code(s) to use:
+
+```javascript
+const worker = await Tesseract.createWorker('eng');
+```
+
+When `createWorker` resolves, the WASM engine is loaded, the language data is downloaded (or retrieved from cache), and the worker is ready to accept recognition jobs.
+
+## What is a scheduler?
+
+A scheduler is a job queue backed by a pool of workers. When you add a job, the scheduler dispatches it to the next available worker. This lets you process many images concurrently rather than one at a time.
+
+You create a scheduler with `createScheduler`, then add one or more workers to it:
+
+```javascript
+const scheduler = Tesseract.createScheduler();
+scheduler.addWorker(worker);
+```
+
+Jobs are submitted via `scheduler.addJob(action, ...payload)` and the scheduler assigns each job to whichever worker is free.
+
+## When to use a worker directly vs. a scheduler
+
+| Situation | Recommendation |
+|-----------|---------------|
+| Recognizing one image at a time | Worker directly |
+| Recognizing a small, fixed number of images | Worker directly |
+| Processing large batches of images | Scheduler with multiple workers |
+| Maximizing throughput on multi-core hardware | Scheduler with multiple workers |
+
+## Single worker example
+
+<Note>
+  Separate worker creation from recognition. Create the worker when your application starts so it is ready before a user uploads an image, then reuse it across multiple recognition calls.
+</Note>
+
+```javascript
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+
+// Reuse the same worker for multiple images
+const { data: { text } } = await worker.recognize(
+  'https://tesseract.projectnaptha.com/img/eng_bw.png'
+);
+console.log(text);
+
+await worker.terminate();
+```
+
+## Multi-worker scheduler example
+
+The following example creates 4 workers and uses them to process 10 images in parallel.
+
+<CodeGroup>
+
+```javascript ESM
+import { createWorker, createScheduler } from 'tesseract.js';
+
+const scheduler = createScheduler();
+
+const workerGen = async () => {
+  const worker = await createWorker('eng');
+  scheduler.addWorker(worker);
+};
+
+const workerN = 4;
+const resArr = Array(workerN);
+for (let i = 0; i < workerN; i++) {
+  resArr[i] = workerGen();
+}
+await Promise.all(resArr);
+
+// Add 10 recognition jobs — they run across the 4 workers in parallel
+const results = await Promise.all(
+  Array(10).fill(0).map(() =>
+    scheduler.addJob('recognize', 'https://tesseract.projectnaptha.com/img/eng_bw.png')
+      .then((x) => console.log(x.data.text))
+  )
+);
+
+await scheduler.terminate(); // also terminates all workers
+```
+
+```javascript Node.js (CommonJS)
+const path = require('path');
+const { createWorker, createScheduler } = require('tesseract.js');
+
+const image = path.resolve(__dirname, 'image.png');
+const imageArr = [image, image, image, image];
+
+const scheduler = createScheduler();
+
+const workerGen = async () => {
+  const worker = await createWorker('eng', 1, { cachePath: '.' });
+  scheduler.addWorker(worker);
+};
+
+const workerN = 4;
+(async () => {
+  const resArr = Array(workerN);
+  for (let i = 0; i < workerN; i++) {
+    resArr[i] = workerGen();
+  }
+  await Promise.all(resArr);
+
+  const resArr2 = Array(imageArr.length);
+  for (let i = 0; i < imageArr.length; i++) {
+    resArr2[i] = scheduler.addJob('recognize', image)
+      .then((x) => console.log(x.data.text));
+  }
+
+  await Promise.all(resArr2);
+  await scheduler.terminate();
+})();
+```
+
+</CodeGroup>
+
+## Best practices
+
+<Steps>
+  <Step title="Create workers once, reuse them">
+    Creating a worker downloads the WASM engine and language data. Doing this per-image is expensive. Create workers at startup and reuse them for every job.
+  </Step>
+  <Step title="Prepare workers ahead of time">
+    In a browser, create and initialize the worker when the page loads — not when the user first interacts. The worker will be ready immediately when needed.
+  </Step>
+  <Step title="Use homogeneous workers in a scheduler">
+    All workers in a scheduler must use the same language(s) and configuration. The scheduler assigns jobs non-deterministically, so a mixed-language pool will produce inconsistent results.
+  </Step>
+  <Step title="Terminate workers when done">
+    Call `worker.terminate()` (or `scheduler.terminate()`) after all recognition is complete to release WebAssembly memory and background threads.
+  </Step>
+</Steps>
+
+## Long-running Node.js servers
+
+<Warning>
+  **Memory grows over time.** Due to WebAssembly limitations, memory allocated to a worker can only expand — it is never released back to the OS while the worker is alive. A single large image will permanently increase a worker's memory footprint.
+</Warning>
+
+There is a second reason to periodically reset workers in server code: workers accumulate words from recognized documents into an internal dictionary. Over hundreds of unrelated jobs this dictionary becomes bloated with typos and noise, which degrades accuracy.
+
+**Recommendation:** terminate and recreate workers (or the whole scheduler) periodically — for example, after every 500 jobs. This keeps memory usage bounded and the internal dictionary clean.
+
+```javascript
+let jobCount = 0;
+const RESET_AFTER = 500;
+
+async function recognizeWithReset(imagePath) {
+  if (jobCount % RESET_AFTER === 0) {
+    if (jobCount > 0) await scheduler.terminate();
+    scheduler = await buildScheduler(); // recreate workers
+  }
+  jobCount++;
+  return scheduler.addJob('recognize', imagePath);
+}
+```

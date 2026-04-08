@@ -1,0 +1,125 @@
+---
+title: "OEM — OCR engine mode"
+description: "Select the Tesseract OCR engine: legacy, LSTM neural network, or both."
+---
+
+OCR engine mode (OEM) controls which recognition engine Tesseract uses internally. Tesseract includes two engines: the original rule-based legacy engine and the modern LSTM (long short-term memory) neural network engine.
+
+## OEM values
+
+| Enum name | Value | Description |
+|-----------|-------|-------------|
+| `OEM.TESSERACT_ONLY` | `0` | Legacy Tesseract engine only. |
+| `OEM.LSTM_ONLY` | `1` | LSTM neural network engine only. **(Default in Tesseract.js)** |
+| `OEM.TESSERACT_LSTM_COMBINED` | `2` | Run both engines and combine results. |
+| `OEM.DEFAULT` | `3` | Use the default engine for the available traineddata. Falls back to LSTM if available. |
+
+<Note>
+  The Tesseract.js default is `OEM.LSTM_ONLY` (`1`), **not** `OEM.DEFAULT` (`3`). The LSTM engine provides better accuracy for most use cases and is the engine for which most language data files are distributed.
+</Note>
+
+## Choosing an OEM
+
+| Use case | Recommended OEM |
+|----------|----------------|
+| Standard text recognition | `OEM.LSTM_ONLY` (default) |
+| Maximum compatibility with older traineddata | `OEM.TESSERACT_ONLY` |
+| Highest possible accuracy (at the cost of speed) | `OEM.TESSERACT_LSTM_COMBINED` |
+| Let Tesseract decide based on available data | `OEM.DEFAULT` |
+
+## How to set OEM
+
+OEM is set when the worker is created — it cannot be changed via `worker.setParameters`.
+
+**Via `createWorker` (recommended):**
+
+```javascript
+import { createWorker, OEM } from 'tesseract.js';
+
+// LSTM only (default — you can omit the second argument)
+const worker = await createWorker('eng', OEM.LSTM_ONLY);
+
+// Legacy engine only
+const worker = await createWorker('eng', OEM.TESSERACT_ONLY, {
+  legacyCore: true,
+  legacyLang: true,
+});
+```
+
+**Via `worker.reinitialize` (to change OEM on an existing worker):**
+
+```javascript
+await worker.reinitialize('eng', OEM.LSTM_ONLY);
+```
+
+<Warning>
+  OEM **cannot** be changed with `worker.setParameters`. To change the engine mode after creating a worker, use `worker.reinitialize`.
+</Warning>
+
+## Legacy engine requirements
+
+The legacy engine (`OEM.TESSERACT_ONLY` or `OEM.TESSERACT_LSTM_COMBINED`) requires additional downloads:
+
+- **`legacyCore: true`** — downloads a core build that includes the legacy engine code. By default, Tesseract.js downloads a smaller LSTM-only core.
+- **`legacyLang: true`** — downloads language traineddata files that include legacy model weights. By default, LSTM-only language data is downloaded.
+
+<Warning>
+  If you request a legacy OEM without setting `legacyCore: true` and `legacyLang: true`, the worker will throw an error. The same applies to `worker.detect`, which also requires the legacy engine.
+</Warning>
+
+## Examples
+
+<CodeGroup>
+
+```javascript Default (LSTM only)
+import { createWorker } from 'tesseract.js';
+
+// OEM.LSTM_ONLY is the default — the second argument can be omitted
+const worker = await createWorker('eng');
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Legacy engine
+import { createWorker, OEM } from 'tesseract.js';
+
+const worker = await createWorker('eng', OEM.TESSERACT_ONLY, {
+  legacyCore: true,
+  legacyLang: true,
+});
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Combined mode
+import { createWorker, OEM } from 'tesseract.js';
+
+const worker = await createWorker('eng', OEM.TESSERACT_LSTM_COMBINED, {
+  legacyCore: true,
+  legacyLang: true,
+});
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Switch OEM with reinitialize
+import { createWorker, OEM } from 'tesseract.js';
+
+// Worker created with legacy support enabled
+const worker = await createWorker('eng', OEM.LSTM_ONLY, {
+  legacyCore: true,
+  legacyLang: true,
+});
+
+// Later switch to legacy-only
+await worker.reinitialize('eng', OEM.TESSERACT_ONLY);
+
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+</CodeGroup>

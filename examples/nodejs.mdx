@@ -1,0 +1,235 @@
+---
+title: "Node.js examples"
+description: "Ready-to-run Tesseract.js examples for Node.js, covering basic recognition, parallel processing with schedulers, PDF generation, and image preprocessing."
+keywords: ["Node.js", "examples", "scheduler", "PDF", "image processing", "CommonJS", "parallel"]
+---
+
+Tesseract.js works in Node.js with both CommonJS (`require`) and ESM (`import`). The examples below use CommonJS. Install the package before running any of them:
+
+```bash
+npm install tesseract.js
+```
+
+## Basic recognition
+
+The simplest usage: create a worker, recognize an image, print the text, then terminate the worker. Pass an optional image path as a command-line argument, or let the example fall back to the bundled test image.
+
+```javascript recognize.js
+#!/usr/bin/env node
+
+'use strict';
+
+const path = require('path');
+const { createWorker } = require('tesseract.js');
+
+const [,, imagePath] = process.argv;
+const image = path.resolve(__dirname, (imagePath || '../../tests/assets/images/cosmic.png'));
+
+console.log(`Recognizing ${image}`);
+
+(async () => {
+  const worker = await createWorker('eng', 1, {
+    logger: (m) => console.log(m),
+  });
+  const { data: { text } } = await worker.recognize(image);
+  console.log(text);
+  await worker.terminate();
+})();
+```
+
+Run it:
+
+```bash
+node recognize.js
+# or with a custom image:
+node recognize.js /path/to/image.png
+```
+
+<Tip>
+  Always call `worker.terminate()` when you are done. This releases the WebAssembly memory and any background threads the worker holds. In long-running servers, failing to terminate workers leaks memory.
+</Tip>
+
+## Parallel recognition with a scheduler
+
+A scheduler dispatches jobs across a fixed pool of workers. This example creates four workers and submits four recognition jobs — all four run in parallel rather than sequentially.
+
+```javascript scheduler.js
+'use strict';
+
+const path = require('path');
+const { createWorker, createScheduler } = require('tesseract.js');
+
+const [,, imagePath] = process.argv;
+
+// Note: This example recognizes the same image 4 times in parallel
+// to show how schedulers can be used to speed up bulk jobs.
+// In actual use you would (obviously) not want to run multiple identical jobs.
+
+const image = path.resolve(__dirname, (imagePath || '../../tests/assets/images/cosmic.png'));
+const imageArr = [image, image, image, image];
+
+const scheduler = createScheduler();
+
+// Creates worker and adds to scheduler
+const workerGen = async () => {
+  const worker = await createWorker('eng', 1, { cachePath: '.' });
+  scheduler.addWorker(worker);
+};
+
+const workerN = 4;
+(async () => {
+  const resArr = Array(workerN);
+  for (let i = 0; i < workerN; i++) {
+    resArr[i] = workerGen();
+  }
+  await Promise.all(resArr);
+
+  const resArr2 = Array(imageArr.length);
+
+  for (let i = 0; i < imageArr.length; i++) {
+    resArr2[i] = scheduler.addJob('recognize', image).then((x) => console.log(x.data.text));
+  }
+
+  await Promise.all(resArr2);
+
+  await scheduler.terminate(); // It also terminates all workers.
+})();
+```
+
+Run it:
+
+```bash
+node scheduler.js
+```
+
+<Note>
+  `scheduler.terminate()` terminates the scheduler and all workers it manages. You do not need to call `worker.terminate()` individually on each worker after calling `scheduler.terminate()`.
+</Note>
+
+<Warning>
+  Do not create an unbounded number of workers. Each Tesseract.js worker holds a significant amount of WebAssembly memory. Use a fixed pool size (typically 2–8 workers) and let the scheduler queue excess jobs.
+</Warning>
+
+## Generate PDF output
+
+Pass `{ pdf: true }` in the third argument to `worker.recognize` to request PDF output alongside the plain text. The returned `data.pdf` is a byte array — write it directly to disk using `Buffer.from(pdf)`.
+
+```javascript download-pdf.js
+#!/usr/bin/env node
+
+'use strict';
+
+const path = require('path');
+const fs = require('fs');
+const { createWorker } = require('tesseract.js');
+
+const [,, imagePath] = process.argv;
+const image = path.resolve(__dirname, (imagePath || '../../tests/assets/images/cosmic.png'));
+
+console.log(`Recognizing ${image}`);
+
+(async () => {
+  const worker = await createWorker();
+  const { data: { text, pdf } } = await worker.recognize(
+    image,
+    { pdfTitle: 'Example PDF' },
+    { pdf: true }
+  );
+  console.log(text);
+  fs.writeFileSync('tesseract-ocr-result.pdf', Buffer.from(pdf));
+  console.log('Generate PDF: tesseract-ocr-result.pdf');
+  await worker.terminate();
+})();
+```
+
+Run it:
+
+```bash
+node download-pdf.js
+# output: tesseract-ocr-result.pdf
+```
+
+The resulting file is a searchable PDF — the recognized text is embedded as a hidden layer over the original image, making it selectable and searchable in any PDF viewer.
+
+## Image processing
+
+You can retrieve the intermediate images Tesseract produces during preprocessing. These are returned as base64-encoded data URLs. In the browser you can assign them directly to `<img>` `src` attributes; in Node.js you need to decode them before writing to disk.
+
+```javascript image-processing.js
+#!/usr/bin/env node
+
+'use strict';
+
+const path = require('path');
+const fs = require('fs');
+const { createWorker } = require('tesseract.js');
+
+const [,, imagePath] = process.argv;
+const image = path.resolve(__dirname, (imagePath || '../data/meditations.jpg'));
+
+console.log(`Recognizing ${image}`);
+
+// Tesseract.js returns images (imageColor, imageGrey, imageBinary) as strings
+// to be used as source tags.
+// This function converts to Uint8Array data for saving to disk.
+const convertImage = (imageSrc) => {
+  const data = atob(imageSrc.split(',')[1])
+    .split('')
+    .map((c) => c.charCodeAt(0));
+
+  return new Uint8Array(data);
+};
+
+(async () => {
+  const worker = await createWorker();
+  const { data: { imageColor, imageGrey, imageBinary } } = await worker.recognize(
+    image,
+    { rotateAuto: true },
+    { imageColor: true, imageGrey: true, imageBinary: true }
+  );
+
+  console.log('Saving intermediate images: imageColor.png, imageGrey.png, imageBinary.png');
+
+  fs.writeFileSync('imageColor.png', convertImage(imageColor));
+  fs.writeFileSync('imageGrey.png', convertImage(imageGrey));
+  fs.writeFileSync('imageBinary.png', convertImage(imageBinary));
+
+  await worker.terminate();
+})();
+```
+
+Run it:
+
+```bash
+node image-processing.js
+# output: imageColor.png, imageGrey.png, imageBinary.png
+```
+
+The three output files show what Tesseract actually processed:
+
+| File | Description |
+| --- | --- |
+| `imageColor.png` | Auto-rotated image in original color |
+| `imageGrey.png` | Auto-rotated image converted to greyscale |
+| `imageBinary.png` | Auto-rotated image after binarization |
+
+<Tip>
+  Use the binarized image to diagnose recognition failures. If the text is not clearly black on white after binarization, recognition quality will be poor regardless of other settings. Consider preprocessing the image yourself before passing it to Tesseract — for example, adjusting contrast or removing backgrounds.
+</Tip>
+
+## Production tips
+
+<CardGroup cols={2}>
+  <Card title="Reuse workers" icon="recycle">
+    Create workers once and reuse them across many images. Worker initialization loads the WASM engine and downloads language data — doing this per image is expensive.
+  </Card>
+  <Card title="Use a scheduler for bulk jobs" icon="list">
+    A scheduler with a fixed pool of workers handles queuing automatically. Submit all jobs without `await` and collect results with `Promise.all`.
+  </Card>
+  <Card title="Cache language data locally" icon="database">
+    Set `cachePath` to a writable directory so language data is stored on disk and not re-downloaded across process restarts.
+  </Card>
+  <Card title="Recycle workers periodically" icon="arrows-rotate">
+    WebAssembly memory can only grow. In long-running servers, terminate and recreate the scheduler every few hundred jobs to keep memory bounded.
+  </Card>
+</CardGroup>

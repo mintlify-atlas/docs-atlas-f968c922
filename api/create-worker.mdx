@@ -1,0 +1,209 @@
+---
+title: "createWorker()"
+description: "Create and initialize a Tesseract.js worker with language data and engine options."
+---
+
+## Signature
+
+```typescript
+createWorker(
+  langs?: string | string[] | Lang[],
+  oem?: OEM,
+  options?: Partial<WorkerOptions>,
+  config?: string | Partial<InitOptions>
+): Promise<Worker>
+```
+
+`createWorker` creates a Tesseract.js worker — an object that manages a Tesseract WebAssembly instance running in a Web Worker (browser) or worker thread (Node.js). The returned promise resolves once the engine is loaded, the language data is downloaded or retrieved from cache, and the worker is ready to accept recognition jobs.
+
+## Parameters
+
+<ParamField path="langs" type="string | string[] | Lang[]" default="'eng'">
+  Language code(s) to load. Pass a single string (`'eng'`), an array of strings (`['eng', 'chi_sim']`), or an array of `Lang` objects for custom language data.
+
+  Language codes follow the [Tesseract language naming convention](/concepts/languages). Multiple string codes can also be joined with `+` (`'eng+fra'`).
+</ParamField>
+
+<ParamField path="oem" type="OEM" default="OEM.LSTM_ONLY">
+  OCR engine mode. Controls whether Tesseract uses the legacy engine, the LSTM neural network engine, or both. See [OEM](/api/oem) for all values.
+
+  Defaults to `OEM.LSTM_ONLY` (value `1`). To use the legacy engine, you must also set `legacyCore: true` and `legacyLang: true` in `options`.
+</ParamField>
+
+<ParamField path="options" type="Partial<WorkerOptions>">
+  Worker configuration options.
+
+  <Expandable title="WorkerOptions properties">
+    <ParamField path="options.corePath" type="string">
+      Path to a **directory** containing all Tesseract.js-core build files from the [`tesseract.js-core`](https://www.npmjs.com/package/tesseract.js-core) package:
+
+      - `tesseract-core.wasm.js`
+      - `tesseract-core-simd.wasm.js`
+      - `tesseract-core-lstm.wasm.js`
+      - `tesseract-core-simd-lstm.wasm.js`
+
+      <Warning>
+        Point `corePath` to a **directory**, not a single `.js` file. Tesseract.js selects the optimal build (SIMD-capable or not, LSTM-only or not) at runtime. Pointing to a single file prevents this selection and hurts performance.
+      </Warning>
+    </ParamField>
+
+    <ParamField path="options.langPath" type="string">
+      Base URL or path from which language traineddata files are downloaded. Do not include a trailing `/`.
+    </ParamField>
+
+    <ParamField path="options.workerPath" type="string">
+      URL or path for downloading the worker script.
+    </ParamField>
+
+    <ParamField path="options.dataPath" type="string">
+      Path inside the WebAssembly file system where traineddata is stored. Rarely needs to change.
+    </ParamField>
+
+    <ParamField path="options.cachePath" type="string">
+      Path used for caching traineddata. In Node.js this is a file system path. In the browser it changes the key used in IndexedDB.
+    </ParamField>
+
+    <ParamField path="options.cacheMethod" type="string" default="'write'">
+      Cache management strategy. One of:
+
+      | Value | Behavior |
+      |-------|----------|
+      | `'write'` | Read from cache if available, write back after download (default) |
+      | `'readOnly'` | Read from cache if available, do not write back |
+      | `'refresh'` | Always download, write back to cache |
+      | `'none'` | Always download, do not cache |
+    </ParamField>
+
+    <ParamField path="options.legacyCore" type="boolean" default="false">
+      Set to `true` to download a Tesseract core build that supports the legacy engine in addition to LSTM. Required when `oem` is `OEM.TESSERACT_ONLY` or `OEM.TESSERACT_LSTM_COMBINED`, or when calling `worker.detect`.
+    </ParamField>
+
+    <ParamField path="options.legacyLang" type="boolean" default="false">
+      Set to `true` to download language data that includes legacy model weights in addition to LSTM weights. Required when using the legacy engine.
+    </ParamField>
+
+    <ParamField path="options.workerBlobURL" type="boolean" default="true">
+      Whether to load the worker script via a Blob URL. Disable if your Content Security Policy restricts blob URLs.
+    </ParamField>
+
+    <ParamField path="options.gzip" type="boolean" default="true">
+      Whether the remote traineddata files are gzip-compressed.
+    </ParamField>
+
+    <ParamField path="options.logger" type="(message: LoggerMessage) => void">
+      A callback that receives progress messages during loading and recognition. Each message contains `jobId`, `progress`, `status`, `userJobId`, and `workerId` fields.
+
+      ```javascript
+      logger: (m) => console.log(m)
+      ```
+    </ParamField>
+
+    <ParamField path="options.errorHandler" type="(error: any) => void">
+      A callback for unhandled worker errors. If not provided, errors are thrown.
+
+      ```javascript
+      errorHandler: (err) => console.error(err)
+      ```
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+<ParamField path="config" type="string | Partial<InitOptions>">
+  Tesseract parameters that must be set **before** the engine initializes ("init only" parameters). These cannot be changed after the worker is created — use `worker.setParameters` for parameters that can be changed at runtime.
+
+  <Expandable title="InitOptions properties">
+    <ParamField path="config.load_system_dawg" type="string">
+      Load the system word dictionary. Set to `'0'` to disable.
+    </ParamField>
+    <ParamField path="config.load_freq_dawg" type="string">
+      Load the frequent word dictionary.
+    </ParamField>
+    <ParamField path="config.load_unambig_dawg" type="string">
+      Load the unambiguous word dictionary.
+    </ParamField>
+    <ParamField path="config.load_punc_dawg" type="string">
+      Load the punctuation dictionary.
+    </ParamField>
+    <ParamField path="config.load_number_dawg" type="string">
+      Load the number dictionary.
+    </ParamField>
+    <ParamField path="config.load_bigram_dawg" type="string">
+      Load the bigram dictionary.
+    </ParamField>
+  </Expandable>
+</ParamField>
+
+## Return value
+
+Returns `Promise<Worker>`. The promise resolves when the WASM engine is loaded, the language data is ready, and the engine is initialized. The resolved worker is ready to call `recognize`, `detect`, and other methods.
+
+## Examples
+
+<CodeGroup>
+
+```javascript Basic
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng');
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript With logger
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng', 1, {
+  logger: (m) => console.log(m),
+});
+const { data: { text } } = await worker.recognize('image.png');
+console.log(text);
+await worker.terminate();
+```
+
+```javascript Multiple languages
+import { createWorker } from 'tesseract.js';
+
+// Pass an array of language codes
+const worker = await createWorker(['eng', 'chi_sim']);
+
+// Or use the '+' separator
+const worker2 = await createWorker('eng+chi_sim');
+```
+
+```javascript Legacy engine
+import { createWorker, OEM } from 'tesseract.js';
+
+// legacyCore and legacyLang are required when using the legacy engine
+const worker = await createWorker('eng', OEM.TESSERACT_ONLY, {
+  legacyCore: true,
+  legacyLang: true,
+});
+```
+
+```javascript Custom paths (local installation)
+import { createWorker } from 'tesseract.js';
+
+const worker = await createWorker('eng', 1, {
+  workerPath: '/static/tesseract/worker.min.js',
+  corePath: '/static/tesseract/core',
+  langPath: '/static/tesseract/lang-data',
+  cachePath: '/tmp/tesseract-cache',
+});
+```
+
+```javascript Init-only parameters
+import { createWorker } from 'tesseract.js';
+
+// Disable word dictionaries — useful for recognizing random strings
+const worker = await createWorker('eng', 1, {}, {
+  load_system_dawg: '0',
+  load_freq_dawg: '0',
+});
+```
+
+</CodeGroup>
+
+<Tip>
+  Reuse the same worker across many images rather than creating a new worker per image. Creating a worker downloads the WASM engine and language data; doing this per-image is expensive. Create the worker at application startup and keep it alive.
+</Tip>

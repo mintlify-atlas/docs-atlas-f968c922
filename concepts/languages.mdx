@@ -1,0 +1,207 @@
+---
+title: "Languages"
+description: "How to specify languages, load language data, use multiple languages simultaneously, and self-host trained data files."
+---
+
+## Specifying a language
+
+Pass a language code as the first argument to `createWorker`. Tesseract.js downloads and caches the corresponding `.traineddata` file automatically.
+
+```javascript
+// Single language
+const worker = await createWorker('eng');
+```
+
+Language codes follow the [ISO 639-2/T](https://www.loc.gov/standards/iso639-2/php/code_list.php) standard used by Tesseract. For example, `eng` for English, `fra` for French, `deu` for German.
+
+## Using multiple languages
+
+Pass an array of language codes to recognize text that mixes multiple scripts or languages in the same image.
+
+```javascript
+// Multiple languages — array form
+const worker = await createWorker(['eng', 'chi_sim']);
+```
+
+You can also use the `+`-separated string form that Tesseract understands natively:
+
+```javascript
+// Multiple languages — string form
+const worker = await createWorker('eng+chi_sim');
+```
+
+<Note>
+  Enabling multiple languages increases load time because Tesseract downloads a separate `.traineddata` file for each language. Only add languages you actually need.
+</Note>
+
+## Trained data files and caching
+
+Tesseract.js fetches `.traineddata` files from a CDN the first time a language is used, then caches them locally so subsequent runs are instant.
+
+| Environment | Cache location |
+|-------------|---------------|
+| Browser | IndexedDB |
+| Node.js | Local filesystem (configurable via `cachePath`) |
+
+You can control the cache location in Node.js:
+
+```javascript
+const worker = await createWorker('eng', 1, {
+  cachePath: './tessdata-cache', // directory where .traineddata files are stored
+});
+```
+
+## Using custom or self-hosted language data
+
+Set the `langPath` option to point to a directory (local or remote) that contains your `.traineddata` files. This is useful for air-gapped environments, private CDNs, or when you need a specific model version.
+
+<CodeGroup>
+
+```javascript Remote URL
+const worker = await createWorker('eng', 1, {
+  langPath: 'https://your-cdn.example.com/tessdata',
+});
+```
+
+```javascript Local path (Node.js)
+const path = require('path');
+const { createWorker } = require('tesseract.js');
+
+const worker = await createWorker('eng', 1, {
+  langPath: path.resolve(__dirname, './tessdata'),
+});
+```
+
+</CodeGroup>
+
+The worker looks for a file named `<lang>.traineddata` inside the `langPath` directory (e.g., `eng.traineddata`).
+
+## LSTM vs. legacy models
+
+Tesseract supports two OCR engines, selected via the `oem` (OCR Engine Mode) parameter:
+
+| OEM value | Constant | Description |
+|-----------|----------|-------------|
+| `0` | `OEM.TESSERACT_ONLY` | Legacy engine (requires `*.traineddata` with legacy model) |
+| `1` | `OEM.LSTM_ONLY` | LSTM neural network engine (default) |
+| `2` | `OEM.TESSERACT_LSTM_COMBINED` | Both engines combined |
+| `3` | `OEM.DEFAULT` | Tesseract default (prefers LSTM when available) |
+
+By default, Tesseract.js uses `OEM.LSTM_ONLY` and downloads LSTM-only trained data, which is smaller and more accurate for most use cases.
+
+To use the legacy engine, pass `OEM.TESSERACT_ONLY` and point `langPath` at a source that provides the full (non-LSTM-only) trained data:
+
+<CodeGroup>
+
+```javascript LSTM (default)
+import { createWorker, OEM } from 'tesseract.js';
+
+// LSTM model — default, no extra configuration needed
+const worker = await createWorker('eng', OEM.LSTM_ONLY);
+```
+
+```javascript Legacy engine
+import { createWorker, OEM } from 'tesseract.js';
+
+// Legacy model — requires full traineddata files
+const worker = await createWorker('eng', OEM.TESSERACT_ONLY, {
+  langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+  legacyCore: true,
+  legacyLang: true,
+});
+```
+
+</CodeGroup>
+
+<Warning>
+  The legacy engine is not loaded by default. If you call `worker.detect` (which requires the legacy engine) without setting `legacyCore: true`, the worker will throw an error.
+</Warning>
+
+## Language detection with `worker.detect`
+
+`worker.detect` uses the legacy OSD (Orientation and Script Detection) engine to identify the dominant script and language in an image without needing to know the language in advance.
+
+```javascript
+import { createWorker, OEM } from 'tesseract.js';
+
+const worker = await createWorker('osd', OEM.TESSERACT_ONLY, {
+  langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+  legacyCore: true,
+  legacyLang: true,
+});
+
+const { data } = await worker.detect('image.png');
+console.log(data.script);              // e.g. "Latin"
+console.log(data.orientation_degrees); // e.g. 0
+await worker.terminate();
+```
+
+## Supported languages
+
+The table below lists all languages available from the Tesseract tessdata repository. Use the **Code** value as the language argument to `createWorker`.
+
+| Language | Code | Language | Code |
+|----------|------|----------|------|
+| Afrikaans | `afr` | Macedonian | `mkd` |
+| Amharic | `amh` | Malay | `msa` |
+| Arabic | `ara` | Malayalam | `mal` |
+| Assamese | `asm` | Maltese | `mlt` |
+| Azerbaijani | `aze` | Marathi | `mar` |
+| Azerbaijani (Cyrillic) | `aze_cyrl` | Burmese | `mya` |
+| Belarusian | `bel` | Nepali | `nep` |
+| Bengali | `ben` | Dutch / Flemish | `nld` |
+| Tibetan | `bod` | Norwegian | `nor` |
+| Bosnian | `bos` | Oriya | `ori` |
+| Bulgarian | `bul` | Panjabi / Punjabi | `pan` |
+| Catalan | `cat` | Persian | `fas` |
+| Cebuano | `ceb` | Polish | `pol` |
+| Cherokee | `chr` | Portuguese | `por` |
+| Chinese (Simplified) | `chi_sim` | Pushto / Pashto | `pus` |
+| Chinese (Traditional) | `chi_tra` | Romanian | `ron` |
+| Croatian | `hrv` | Russian | `rus` |
+| Czech | `ces` | Sanskrit | `san` |
+| Danish | `dan` | Serbian | `srp` |
+| Dutch / Flemish | `nld` | Serbian (Latin) | `srp_latn` |
+| Dzongkha | `dzo` | Sinhala | `sin` |
+| English | `eng` | Slovak | `slk` |
+| English (Middle) | `enm` | Slovenian | `slv` |
+| Esperanto | `epo` | Spanish | `spa` |
+| Estonian | `est` | Spanish (Old) | `spa_old` |
+| Basque | `eus` | Albanian | `sqi` |
+| Finnish | `fin` | Swahili | `swa` |
+| French | `fra` | Swedish | `swe` |
+| French (Middle) | `frm` | Syriac | `syr` |
+| Galician | `glg` | Tagalog | `tgl` |
+| Georgian | `kat` | Tajik | `tgk` |
+| Georgian (Old) | `kat_old` | Tamil | `tam` |
+| German | `deu` | Telugu | `tel` |
+| German Fraktur | `frk` | Thai | `tha` |
+| Greek (Ancient) | `grc` | Tigrinya | `tir` |
+| Greek (Modern) | `ell` | Turkish | `tur` |
+| Gujarati | `guj` | Uighur / Uyghur | `uig` |
+| Haitian Creole | `hat` | Ukrainian | `ukr` |
+| Hebrew | `heb` | Urdu | `urd` |
+| Hindi | `hin` | Uzbek | `uzb` |
+| Hungarian | `hun` | Uzbek (Cyrillic) | `uzb_cyrl` |
+| Icelandic | `isl` | Vietnamese | `vie` |
+| Indonesian | `ind` | Welsh | `cym` |
+| Inuktitut | `iku` | Yiddish | `yid` |
+| Irish | `gle` | | |
+| Italian | `ita` | | |
+| Italian (Old) | `ita_old` | | |
+| Japanese | `jpn` | | |
+| Javanese | `jav` | | |
+| Kannada | `kan` | | |
+| Kazakh | `kaz` | | |
+| Central Khmer | `khm` | | |
+| Kirghiz / Kyrgyz | `kir` | | |
+| Korean | `kor` | | |
+| Kurdish | `kur` | | |
+| Lao | `lao` | | |
+| Latin | `lat` | | |
+| Latvian | `lav` | | |
+| Lithuanian | `lit` | | |
+
+<Tip>
+  The full canonical list of supported languages and their trained data files is maintained at [tesseract-ocr.github.io/tessdoc](https://tesseract-ocr.github.io/tessdoc/Data-Files#data-files-for-version-400-november-29-2016).
+</Tip>
